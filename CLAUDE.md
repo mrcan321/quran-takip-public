@@ -101,7 +101,16 @@ Build: GitHub Actions (`.github/workflows/android.yml`) → release APK. Kotlin/
 │   ├── components/            — MushafView (sure basligi + ayet satiri), Controls, SettingsSheet, EzanPopup, ZikirPopup,
 │   │                            Ornaments (Zümrüt süsleri: kemer amblemi, cami silueti, yıldız deseni, altın ayraç,
 │   │                            kemerli kart), BrandLogo (uygulama ikonu = logo madalyonu)
-│   └── screens/MainScreen.kt  — ana ekran: Mushaf listesi + sese gore takip, top bar ((🔬) 📄 📤 ⚙), footer
+│   └── screens/               — MainScreen.kt (ana ekran: Mushaf listesi + sese gore takip, top bar ((🔬) 📄 📤 ⚙), footer),
+│                                ReciteScreen.kt (Kur'an dinleme modu: kari / sure / meal / gorunum, oynatici, indirme menusu)
+├── recite/                    — Kur'an dinleme modu (bkz. "Kur'an dinleme modu")
+│   ├── Reciters.kt            — EveryAyah karileri (klasor, ad, uslup, kbit/s, tum Kur'an boyutu) — Android'siz, JVM testli
+│   ├── RecitePlan.kt          — ReciteItem (sure:ayet, besmele = ayet 0), sure ayet sayilari, calma listesi, onceki/sonraki
+│   ├── RecitationDownloader.kt — ayet MP3'lerini indirir (paralel 4, .part + rename, var olani atlar, iptal) — JVM testli
+│   ├── ReciteTypes.kt         — ReciteUi / DownloadUi / ReciteDisplay (ARAPÇA / MEAL / İKİSİ) / ReciteGlasses (G2 durumu)
+│   ├── PlaybackService.kt     — Media3 MediaSessionService + ExoPlayer: arka planda / ekran kapali calar, bildirim
+│   ├── ReciteController.kt    — MediaController: calma listesi (secilen ayetten sure sonuna, sonraki sure eklenir), durum
+│   └── ReciteDownloadService.kt — on plan indirme servisi (dataSync): ayet / sure / tum kiraat, ilerleme + iptal bildirimi
 ├── glasses/                   — Even Realities G2 gözlük (Android'siz, JVM'de test edilir)
 │   ├── GlassesState.kt        — gözlüğe giden ekran durumu (sure/ayet, meal, Arapça, rekât, zikir/ezan) → JSON
 │   └── GlassesBridge.kt       — 127.0.0.1:18765 yerel HTTP köprüsü: /state uzun yoklama + eklenti dosyaları + CORS
@@ -247,6 +256,44 @@ telefona geçmiyordu.
   (`PipelineEvent.Ended` — son parça sonucundan sonra gelir). Mikrofon kaynağı kapanırsa "Mikrofon kapandı".
 - Log: başlangıçta `kaynak=SIM <dosya>` / `kaynak=MIC`; her `[chunk N]` satırında `t=57,2s` (parça sonunun
   oturum/dosya içindeki zamanı — eval TIMELINE ile doğrudan karşılaştırılır).
+
+### Kur'an dinleme modu — ses tanımasız dinle ve takip et (APK #162+)
+- Kullanıcı (19.12): "mikrofon haricinde bir buton ile yeni sayfa: kıraat, meal seçsin, ayeti seçsin, play → gözlüğe yansısın;
+  Arapça / meal / ikisi seçilebilsin, değiştirince gözlüğe dinamik; G2 ayarları eskisi gibi Ayarlar'dan; arka planda çalsın;
+  play/stop + ileri geri sarma; çalarken liste ilerlesin, saniye aksın, sure / ayet yazsın; ilk etapta internetten, isterse
+  ayeti ya da tüm kıraati indirebilsin (isteğe bağlı)". Amaç: yolda yürürken ses tanıma olmadan Kur'an dinleyip takip.
+- Giriş: alt barda mikrofonun solunda **kulaklık** (`ReciteButton`; kıraat çalarken vurgulu) → `ReciteScreen` (aynı Activity,
+  `UiState.recite.open`; geri tuşu / ← kapatır, çalma sürer). Üstte ← · başlık (sure, kâri) · indirme menüsü · ⚙ (aynı ayar
+  paneli). Seçenekler: **KÂRİ** (26 EveryAyah kârisi, pencere), **SURE** (114, pencere), **ARAPÇA / MEAL / İKİSİ** (liste + gözlük
+  aynı anda), **MEAL** (uygulamanın meal ayarı — Ayarlar → MEAL ile aynı). Liste ana ekranın `MushafList`'i (`onAyahClick` /
+  `onSurahClick`): ayete / sure başlığına dokununca seçilir (çalıyorsa oradan çalar). Çalan ayet kartlı + tamamı vurgulu
+  (kelime kelime tahmin yok — ses ayet ayet, ayet kesin), liste ona kayar; parmakla kaydırınca takip durur, ok butonu / dokunma /
+  oynat devam ettirir. Alt bar: `Bakara: 255` · İNTERNET / TELEFONDA / YÜKLENİYOR…, sarma çubuğu (ayet içinde), `0:12 / 0:45`,
+  ⏹ ⏮ ▶/⏸ ⏭ (önceki: 3 sn'den sonra ayetin başı), hata / indirme satırı (İPTAL / TAMAM).
+- Ses: EveryAyah ayet ayet MP3 (`https://everyayah.com/data/<klasör>/<SSSAAA>.mp3`; eğitim / sentetik veriyle aynı kaynak).
+  Ayet 1'den önce besmele (`001001.mp3`; Fatiha ve Tevbe hariç; listede ayet 0, etiket `Yâsîn · Besmele`). Çalma listesi seçilen
+  ayetten sure sonuna, son iki öğeye gelince sonraki sure eklenir (Nas'a kadar). İndirilmiş dosya varsa `file://`, yoksa internet.
+  Hata: "İnternet yok — bu ayet telefonda değil (indirilebilir)" / "Ses bulunamadı".
+- Arka plan: `recite/PlaybackService` (Media3 1.4.1 `MediaSessionService`, `mediaPlayback` ön plan servisi): ekran kapalı /
+  uygulama arka planda çalar, bildirim + kilit ekranı + kulaklık düğmeleri; ses odağı (arama gelince durur), kulaklık çıkınca
+  durur. Son görevlerden kaydırınca çalıyorsa devam eder (duraklatılmışsa kapanır); uygulama yeniden açılınca `running` ile
+  bağlanıp dinleme sayfası açılır. Mikrofon / simülasyon başlarken dinleme durur; dinlemede oynat'a basınca mikrofon durur.
+- G2: mikrofon kapalıyken dinleme sayfası açık ya da çalma sürüyorsa `MainViewModel.reciteGlassesState` (`ReciteGlasses.state`):
+  çalan ayet, ilerleme = ayetteki konum (1/20 adım → uzun mealde / Arapçada sayfa ilerler), durum "Kur'an dinleniyor" /
+  "Duraklatıldı"; görünüm ARAPÇA → `arabicOnly` → eklentide **tam ekran büyük Arapça** (`arb` başlıklı / `arbn` başlıksız, KFGQPC,
+  28-72 px, 4 karo, sayfalı; `ARABIC_BIG`), MEAL → meal (büyük / normal yazı, punto, font vb. Ayarlar → G2), İKİSİ → Arapça bandı +
+  meal (`arabic` düzeni). Ayarlarda "BAĞLI · BÜYÜK ARAPÇA 48 PX".
+- İndirme (isteğe bağlı, üstteki indirme ikonu): bu ayet / bu sure / tüm kıraat (onay; ~0.3-2 GB) / indirilenleri sil.
+  `ReciteDownloadService` (`dataSync` ön plan): bildirimde ilerleme + İptal, uygulama arka plandayken sürer; `RecitationDownloader`
+  paralel 4, `.part` + rename, var olanı atlar, 404 kalıcı. Yer: `Android/data/com.tilavet.takip/files/recitations/<kâri>/`
+  (izin gerekmez, uygulama silinince gider). Menüde "Telefonda N dosya · X MB".
+- Ayarlar (DataStore): `reciteReciter` (varsayılan Alafasy_128kbps), `reciteDisplay` (İKİSİ), `reciteSurah` / `reciteAyah` (son
+  dinlenen — sayfa açılınca oradan). Log: `[dinle] <kâri> Bakara 2:255 (32 oge)`, `[indir] basladi / bitti`.
+- Test: JVM `recite` (55 kontrol: kâriler, plan — 6236 ayet + 112 besmele yürüyüş, önceki/sonraki sure sınırları, dosya adları,
+  quran.bin ile ayet sayıları, G2 durumu / JSON, indirici yerel HTTP sunucusuyla: 404, geçici 500 yeniden deneme, atlama, iptal,
+  silme, ölü sunucu); node `layout.test.mjs` (arb / arbn seçimi, sayfalama, besmele etiketi); simülatör adımları `dinle_*`.
+  `tools/kiraat_yokla.py` (derleme.yml `kiraat` işi): her kârinin 001001 / 002255 / 114006 dosyası EveryAyah'ta var mı (yerelden
+  everyayah.com kapalı). Android kısmı (servisler, ekran) sadece CI derlemesinde; telefonda denenmeli.
 
 ### Even Realities G2 gözlük — okunan ayet gözlükte (APK #43+, büyük yazı #44+, yazı boyutu #46+)
 - Kullanıcı: "kilitlendiği ayeti aynı zamanda Even Realities G2 gözlüğe text olarak gönderebilir miyiz". G2'ye doğrudan
