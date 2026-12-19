@@ -136,6 +136,13 @@ dependencies {
     // ONNX Runtime — full Android paketi (mobile degil; bizim modelimiz STFT vs.icerir)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
 
+    // Kur'an dinleme modu: ayet ayet MP3 calma (ExoPlayer), arka planda calma + bildirim / kilit ekrani kontrolleri
+    // (MediaSessionService). 1.4.x: compileSdk 34 ile uyumlu son surum (1.5 compileSdk 35 istiyor).
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
+    // MediaController.Builder.buildAsync → ListenableFuture (Media3 zaten Guava'ya bagli; derleme yolunda olsun)
+    implementation("com.google.guava:guava:33.2.1-android")
+
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

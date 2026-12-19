@@ -39,13 +39,14 @@ import kotlin.system.exitProcess
  *   wav      <dir> <out>              WavReader ile her *.wav → <ad>.wavreader.f32 (Python soundfile ile karsilastirir)
  *   glasses                           G2 gozluk koprusu (GlassesBridge) otomatik kontrolleri — bkz. GlassesTests.kt
  *   meals <asr>                       secilebilir mealler (meals/index.tsv + dosyalar, MealCatalog / MealLoader) — MealTests.kt
+ *   recite [assets]                   Kur'an dinleme modu: kari listesi, calma plani, gozluk durumu, indirici — ReciteTests.kt
  *
  * <assets>: android-assets-staged (icinde asr/quran.bin ve fixture'lar). StateMachine/Aligner telefon varsayilanlariyla
  * (ilk kilit 70, pencere ±2) — eval ve fixture ile ayni.
  */
 fun main(args: Array<String>) {
     if (args.isEmpty()) {
-        System.err.println("kullanim: fixtures|trace|rakat|ezan|zikir|chunks|wav|glasses|meals ...")
+        System.err.println("kullanim: fixtures|trace|rakat|ezan|zikir|chunks|wav|glasses|meals|recite ...")
         exitProcess(2)
     }
     val code = when (args[0]) {
@@ -61,6 +62,7 @@ fun main(args: Array<String>) {
         "report" -> reportTests()   // namaz raporu: oturum log'u → namaz / rekat / sure → HTML
         "report-file" -> reportFile(args.drop(1).toList())   // elle bakmak icin: gercek log'lardan rapor HTML'i
         "meals" -> mealTests(File(args[1]))   // <asr dizini>: Ayarlar → MEAL (MealCatalog + MealLoader)
+        "recite" -> reciteTests(args.getOrNull(1)?.let { File(it) })   // [assets]: Kur'an dinleme modu (recite/)
         "glasses-serve" -> glassesServe(File(args[1]), File(args[2]), args.getOrNull(3)?.toInt() ?: 18765)  // g2dir, fontdir
         else -> { System.err.println("bilinmeyen komut ${args[0]}"); 2 }
     }

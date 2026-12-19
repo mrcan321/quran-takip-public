@@ -282,7 +282,7 @@ fun glassesServe(dir: File, fontDir: File, port: Int): Int {
             surah = s.optInt("surah"), ayah = s.optInt("ayah"), surahName = s.optString("surahName"),
             surahAyahCount = s.optInt("surahAyahCount"), tentative = s.optBoolean("tentative"),
             progress = s.optDouble("progress", 0.0), meal = s.optString("meal"), arabic = s.optString("arabic"),
-            showArabic = s.optBoolean("showArabic"), bigText = s.optBoolean("bigText", true),
+            showArabic = s.optBoolean("showArabic"), arabicOnly = s.optBoolean("arabicOnly"), bigText = s.optBoolean("bigText", true),
             textPx = s.optInt("textPx", GlassesState.DEFAULT_TEXT_PX), bigHeader = s.optBoolean("bigHeader", true),
             hideRakat = s.optBoolean("hideRakat"),
             fixedSize = s.optBoolean("fixedSize"), onePage = s.optBoolean("onePage"),

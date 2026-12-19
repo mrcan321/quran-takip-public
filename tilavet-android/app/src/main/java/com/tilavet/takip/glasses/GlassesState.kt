@@ -28,6 +28,11 @@ data class GlassesState(
     val arabic: String = "",
     /** Ayarlar → G2'DE ARAPÇA: eklenti ayet metnini goruntu olarak da cizer. */
     val showArabic: Boolean = false,
+    /**
+     * Kur'an dinleme modu, gorunum ARAPÇA: meal yok, ayet metni eklentide tam ekran buyuk Arapca (layout.js arabicb /
+     * arabicbn; showArabic ile birlikte). Kullanici: "ister orijinal Kur'an Arapcasi ister meal isterse ikisi gorunsun".
+     */
+    val arabicOnly: Boolean = false,
     /** Ayarlar → G2 YAZI: BÜYÜK (varsayilan) — sadece meal, sigan en buyuk puntoda (eklentide goruntu olarak cizilir). */
     val bigText: Boolean = true,
     /** Ayarlar → G2 YAZI BOYUTU: buyuk yazida en kucuk punto (px; kisa metin daha buyuk, sigmayan sayfalanir). */
@@ -121,6 +126,7 @@ data class GlassesState(
         sb.append(",\"meal\":").append(quote(meal))
         sb.append(",\"arabic\":").append(quote(arabic))
         sb.append(",\"showArabic\":").append(showArabic)
+        sb.append(",\"arabicOnly\":").append(arabicOnly)
         sb.append(",\"bigText\":").append(bigText)
         sb.append(",\"textPx\":").append(textPx)
         sb.append(",\"bigHeader\":").append(bigHeader)

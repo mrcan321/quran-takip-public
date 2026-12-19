@@ -649,6 +649,61 @@ test('rekat bilgisi gizli (hideRakat): baslikta sadece "Sure: ayet", notta sadec
     '1. REKÂT · KIYAM');
 });
 
+// Kur'an dinleme modu, gorunum ARAPÇA (/state arabicOnly): tam ekran buyuk Arapca. Yaklasik KFGQPC olcusu (eklentide
+// canvas measureText): karakter basina ~0.32 em (harekeler genislik eklemez, yaklasik — sadece duzen mantigi denenir)
+const arMeasure = (s, px) => [...s].filter((ch) => !/[\u064B-\u065F\u0670\u06D6-\u06ED]/.test(ch)).length * px * 0.32;
+const fitArabic = (t, h) => L.fitBigText(t, arMeasure, L.arabicBigOptions(h));
+const KURSI = 'ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ ٱلۡحَيُّ ٱلۡقَيُّومُۚ لَا تَأۡخُذُهُۥ سِنَةٞ وَلَا نَوۡمٞۚ لَّهُۥ مَا فِي ٱلسَّمَٰوَٰتِ وَمَا فِي ' +
+  'ٱلۡأَرۡضِۗ مَن ذَا ٱلَّذِي يَشۡفَعُ عِندَهُۥٓ إِلَّا بِإِذۡنِهِۦۚ يَعۡلَمُ مَا بَيۡنَ أَيۡدِيهِمۡ وَمَا خَلۡفَهُمۡۖ وَلَا يُحِيطُونَ بِشَيۡءٖ ' +
+  'مِّنۡ عِلۡمِهِۦٓ إِلَّا بِمَا شَآءَۚ وَسِعَ كُرۡسِيُّهُ ٱلسَّمَٰوَٰتِ وَٱلۡأَرۡضَۖ وَلَا يَـُٔودُهُۥ حِفۡظُهُمَاۚ وَهُوَ ٱلۡعَلِيُّ ٱلۡعَظِيمُ ٢٥٥';
+
+test('dinleme modu Arapca (arabicOnly): tam ekran buyuk Arapca, baslik, sayfa ses konumuyla, font yoksa normal Arapca', () => {
+  const st = { ...ST, surah: 108, ayah: 1, surahName: 'Kevser', showArabic: true, arabicOnly: true, meal: '', rakat: '',
+    arabic: 'إِنَّآ أَعۡطَيۡنَٰكَ ٱلۡكَوۡثَرَ ١', progress: 0 };
+  let s = L.buildScreen(st, { connected: true, fitArabic, fitBig: null });
+  assert.equal(s.layout, 'arb');
+  assert.equal(s.pages, 1);
+  assert.ok(s.big.px >= 60, 'kisa ayet buyuk punto: ' + s.big.px);
+  assert.match(s.header, /^Kevser: 1/);
+  // ust bilgi kapali → basliksiz, tum ekran
+  s = L.buildScreen({ ...st, bigHeader: false }, { connected: true, fitArabic });
+  assert.equal(s.layout, 'arbn');
+  assert.equal(L.bigAreaHeight('arbn'), 288);
+  // uzun ayet: en kucuk puntoda sayfalar, sayfa ses konumuna (progress) gore
+  // (yaklasik olcuyle Kursi tek sayfaya sigiyor; sayfalama Mudayene benzeri uzun metinle — Kursi iki kez)
+  const LONG_AR = KURSI + ' ' + KURSI;
+  const long = { ...st, surah: 2, ayah: 255, surahName: 'Bakara', arabic: LONG_AR };
+  s = L.buildScreen({ ...long, progress: 0 }, { connected: true, fitArabic });
+  assert.ok(s.pages >= 2, 'uzun ayet sayfali: ' + s.pages);
+  assert.equal(s.page, 0);
+  assert.match(s.header, new RegExp(`1/${s.pages}`));
+  const last = L.buildScreen({ ...long, progress: 1 }, { connected: true, fitArabic });
+  assert.equal(last.page, last.pages - 1);
+  for (const pg of s.big.pages) for (const ln of pg) assert.ok(arMeasure(ln, s.big.px) <= L.SCREEN_W - 2 * L.ARABIC_BIG.marginX + 1);
+  // tum kelimeler sirasiyla sayfalarda
+  assert.equal(s.big.pages.flat().join(' '), LONG_AR.split(' ').filter(Boolean).join(' '));
+  // Kursi tek basina: tek sayfa, en az punto
+  const k1 = L.buildScreen({ ...long, arabic: KURSI }, { connected: true, fitArabic });
+  assert.equal(k1.pages, 1);
+  assert.ok(k1.big.px >= L.ARABIC_BIG.minPx);
+  // Kur'an fontu henuz yuklenmedi → normal Arapca duzeni (bant + meal alani)
+  assert.equal(L.buildScreen(st, { connected: true, fitArabic: null }).layout, 'arabic');
+  // arabicOnly degil → eski Arapca duzeni
+  assert.equal(L.buildScreen({ ...st, arabicOnly: false }, { connected: true, fitArabic }).layout, 'arabic');
+  // zikir karti / dinleme kapali / bos ekran: buyuk Arapca degil
+  assert.notEqual(L.buildScreen({ ...st, noteTitle: 'TEKBİR', noteTurkish: 'Allah en büyüktür' }, { connected: true, fitArabic }).layout, 'arb');
+  assert.notEqual(L.buildScreen({ ...st, listening: false }, { connected: true, fitArabic }).layout, 'arb');
+  assert.notEqual(L.buildScreen({ ...st, blank: true }, { connected: true, fitArabic }).layout, 'arb');
+});
+
+test('dinleme modu: sure basindaki besmele (ayet 0) etiketi', () => {
+  assert.equal(L.ayahLabel({ surah: 36, ayah: 0, surahName: 'Yâsîn' }), 'Yâsîn · Besmele');
+  assert.equal(L.ayahLabel({ surah: 36, ayah: 1, surahName: 'Yâsîn' }), 'Yâsîn: 1');
+  const st = { ...ST, surah: 36, ayah: 0, surahName: 'Yâsîn', showArabic: true, arabicOnly: true, meal: '', rakat: '',
+    arabic: 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ' };
+  assert.match(L.buildScreen(st, { connected: true, fitArabic }).header, /^Yâsîn · Besmele/);
+});
+
 test('baslik sigmazsa rekat kisalir, sonra atilir', () => {
   const st = { ...ST, surahName: 'Ankebût Ankebût Ankebût', surah: 29, ayah: 45, rakat: '2. REKÂT SONRASI · SESSİZ',
     meal: LONG, tentative: true };

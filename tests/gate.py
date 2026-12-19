@@ -50,7 +50,7 @@ LOWER_BETTER = ("first_wrong", "first_none", "wrong_chunks", "shown_wrong", "sig
 # Ses surse de bu kadar yeni eslesme yoksa metin kalkar (VoiceActivity.kt TextHold.NO_MATCH_SEC)
 HIDE_NO_MATCH_SEC = 20.0
 HARD_ZERO = ("app_diffs", "kotlin_trace_diffs", "chunk_diffs", "wav_diffs", "golden_diffs", "fixture_failures",
-             "glasses_failures", "g2_failures", "meals_failures", "report_failures")
+             "glasses_failures", "g2_failures", "meals_failures", "report_failures", "recite_failures")
 
 
 def direction(key):
@@ -444,6 +444,10 @@ def main():
         results["kotlin"].update(rp)
         notes += [f"namaz raporu: {f}" for f in rfails]
         print(f"[kotlin] namaz raporu {rp['report_passed']}/{rp['report_total']}", flush=True)
+        rc, rcfails = kotlin.recite(Path(args.assets))
+        results["kotlin"].update(rc)
+        notes += [f"Kur'an dinleme: {f}" for f in rcfails]
+        print(f"[kotlin] Kur'an dinleme {rc['recite_passed']}/{rc['recite_total']}", flush=True)
 
     if "glasses" in suites and "kotlin" not in suites:
         from lib import kotlin
@@ -460,6 +464,10 @@ def main():
         results["kotlin"].update(rp)
         notes += [f"namaz raporu: {f}" for f in rfails]
         print(f"[glasses] namaz raporu {rp['report_passed']}/{rp['report_total']}", flush=True)
+        rc, rcfails = kotlin.recite(Path(args.assets))
+        results["kotlin"].update(rc)
+        notes += [f"Kur'an dinleme: {f}" for f in rcfails]
+        print(f"[glasses] Kur'an dinleme {rc['recite_passed']}/{rc['recite_total']}", flush=True)
 
     if "g2" in suites:
         from lib import g2

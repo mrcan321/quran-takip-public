@@ -12,6 +12,7 @@ on:
       - "tilavet-android/**"
       - "!**.md"
       - ".github/workflows/derleme.yml"
+      - "tools/kiraat_yokla.py"
   workflow_dispatch:
 
 concurrency:
@@ -39,3 +40,13 @@ jobs:
       - name: compileReleaseKotlin
         working-directory: tilavet-android
         run: gradle --stacktrace :app:compileReleaseKotlin
+
+  # Kur'an dinleme modu: kari klasorleri EveryAyah'ta var mi (yerelden everyayah.com kapali). Derlemeyi bekletmez.
+  kiraat:
+    name: Kiraat adresleri (EveryAyah)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Karileri yokla
+        run: python3 tools/kiraat_yokla.py

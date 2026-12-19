@@ -5,6 +5,9 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.tilavet.takip.audio.TextHold
 import com.tilavet.takip.glasses.GlassesState
+import com.tilavet.takip.recite.RecitePlan
+import com.tilavet.takip.recite.ReciteDisplay
+import com.tilavet.takip.recite.Reciters
 import com.tilavet.takip.report.ReportHtml
 import com.tilavet.takip.ui.theme.AppTheme
 import kotlinx.coroutines.flow.Flow
@@ -86,6 +89,13 @@ data class AppSettings(
     val recordingsFolder: String = "",
     // Ayarlar → GELİŞMİŞ TEST MODU: ust barda 🔬 ASR testi (varsayilan gizli)
     val advancedTestMode: Boolean = false,
+    // === KUR'AN DİNLEME MODU (recite/) ===
+    // Secili kari (EveryAyah klasoru, Reciters), sayfadaki / gozlukteki gorunum (ReciteDisplay: Arapca / meal / ikisi),
+    // en son dinlenen / secilen ayet (sayfa acilinca oradan devam; besmele = 0)
+    val reciteReciter: String = Reciters.DEFAULT_ID,
+    val reciteDisplay: String = ReciteDisplay.BOTH,
+    val reciteSurah: Int = 1,
+    val reciteAyah: Int = 1,
     // === TUNER (debug) ===
     val minConfidence: Int = 55,           // 0-100, normal match esik (kilitli iken); 27.10 ayar denemesi 50 → 55
     val minConfidenceFirstLock: Int = 70,  // 0-100, ilk kilit / kilit-terk esik
@@ -134,6 +144,10 @@ class SettingsRepository(private val context: Context) {
         val MIN_CONFIDENCE_FIRST_LOCK = intPreferencesKey("min_confidence_first_lock")
         val WINDOW_SLACK = intPreferencesKey("window_slack")
         val ASR_DECODER = stringPreferencesKey("asr_decoder")
+        val RECITE_RECITER = stringPreferencesKey("recite_reciter")
+        val RECITE_DISPLAY = stringPreferencesKey("recite_display")
+        val RECITE_SURAH = intPreferencesKey("recite_surah")
+        val RECITE_AYAH = intPreferencesKey("recite_ayah")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -176,6 +190,13 @@ class SettingsRepository(private val context: Context) {
             minConfidenceFirstLock = prefs[Keys.MIN_CONFIDENCE_FIRST_LOCK] ?: 70,
             windowSlack = prefs[Keys.WINDOW_SLACK] ?: 2,
             asrDecoder = prefs[Keys.ASR_DECODER] ?: "RNNT",
+            reciteReciter = Reciters.byId(prefs[Keys.RECITE_RECITER]).id,
+            reciteDisplay = ReciteDisplay.of(prefs[Keys.RECITE_DISPLAY]),
+            reciteSurah = (prefs[Keys.RECITE_SURAH] ?: 1).coerceIn(1, RecitePlan.SURAH_COUNT),
+            reciteAyah = (prefs[Keys.RECITE_AYAH] ?: 1).let { a ->
+                val s = (prefs[Keys.RECITE_SURAH] ?: 1).coerceIn(1, RecitePlan.SURAH_COUNT)
+                a.coerceIn(if (RecitePlan.hasBasmala(s)) 0 else 1, RecitePlan.ayahCount(s))
+            },
         )
     }
 
@@ -323,5 +344,21 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAsrDecoder(value: String) {
         context.dataStore.edit { it[Keys.ASR_DECODER] = value }
+    }
+
+    suspend fun setReciteReciter(id: String) {
+        context.dataStore.edit { it[Keys.RECITE_RECITER] = Reciters.byId(id).id }
+    }
+
+    suspend fun setReciteDisplay(mode: String) {
+        context.dataStore.edit { it[Keys.RECITE_DISPLAY] = ReciteDisplay.of(mode) }
+    }
+
+    /** En son dinlenen / secilen ayet (besmele = 0). */
+    suspend fun setReciteLast(surah: Int, ayah: Int) {
+        context.dataStore.edit {
+            it[Keys.RECITE_SURAH] = surah
+            it[Keys.RECITE_AYAH] = ayah
+        }
     }
 }

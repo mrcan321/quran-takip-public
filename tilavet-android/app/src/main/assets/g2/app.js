@@ -6,6 +6,7 @@
 //     karosu — firmware fontu tek boy), ekranin ortasinda; zikir / ezan kartinda anlami, bosta kisa durum
 //   - text ("NORMAL"): firmware yazisi, baslik (sure ayet · rekat) + 9 satir meal
 //   - arabic ("G2'DE ARAPCA"): baslik + Arapca ayet goruntusu (KFGQPC; gozluk fontunda Arapca yok) + 5 satir meal
+//   - arb / arbn (Kur'an dinleme modu, gorunum ARAPÇA): meal yok, tam ekran buyuk Arapca (4 goruntu karosu)
 // Uzun mealde sayfa imam ilerledikce degisir; gozlukte dokunmatik kaydirma: onceki / sonraki sayfa.
 
 import * as L from './layout.js';
@@ -42,7 +43,10 @@ const AR = { fontPx: 32, stroke: 0.8, gamma: 0.5, maxW: 556, right: 566, baselin
 // (veri ~%20 az) ama topluluk olcumune gore gonderim suresinin cogu cagri basina sabit (~104 ms, + ~4 ms/KB gray4;
 // even-g2-notes performance.md) → hiz farki ihmal edilebilir, kenar kalitesi geri alindi (APK #51).
 const BIG = { gamma: 0.7, dim: 0.6, color: '#ffffff', barW: 3, barDim: '#3a3a3a' };
-const BIG_LAYOUTS = new Set(['big', 'bigh', 'demob']);
+const BIG_LAYOUTS = new Set(['big', 'bigh', 'demob', 'arb', 'arbn']);
+// Buyuk Arapca (Kur'an dinleme modu, gorunum ARAPÇA): KFGQPC, sagdan sola; kontur ve gama Arapca bantla ayni oranda
+// (harekeler gri tonda kaybolmasin)
+const ARABIC_BIG_LAYOUTS = new Set(['arb', 'arbn']);
 
 // sans: eski kopru (APK #105 ve oncesi, /g2font-* yok) icin Manrope 700 — secilen buyuk yazi fontu yuklenemezse
 const FONTS = { quran: { family: 'TTQuran', file: 'kfgqpc.ttf' }, sans: { family: 'TTSans', file: 'manrope.ttf' } };
@@ -301,6 +305,25 @@ function fitBig(text, textPx, areaH, fixed, onePage, onePageMinPx) {
   return f;
 }
 
+function measureArabicBig(s, px) {
+  measureCtx.font = `${px}px ${FONTS.quran.family}`;
+  measureCtx.direction = 'rtl';
+  return measureCtx.measureText(s).width;
+}
+
+/** Ayet metni → buyuk Arapca yerlesimi (dinleme modu; layout.arabicBigOptions), onbellekli. Kur'an fontu yoksa
+ * cagrilmaz (buildScreen'e null gider → normal Arapca duzeni). */
+function fitArabic(text, areaH) {
+  const key = 'ar/' + areaH + '\n' + text;
+  let f = S.fitCache.get(key);
+  if (!f) {
+    f = L.fitBigText(text, measureArabicBig, L.arabicBigOptions(areaH));
+    if (S.fitCache.size > 64) S.fitCache.clear();
+    S.fitCache.set(key, f);
+  }
+  return f;
+}
+
 /** Demo yerlesimi (Ayarlar → G2 DEMO; layout.demoLayout, secilen yazi tipi / kalinlik / G2 YAZI BOYUTU), onbellekli. */
 function demoBig(level, textPx) {
   const key = 'demo/' + bigFont(S.bigFace, '') + '/' + level + '/' + textPx;
@@ -351,6 +374,7 @@ function bigCanvas(screen) {
   const { c, ctx } = canvas2d(L.SCREEN_W, H);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, L.SCREEN_W, H);
+  if (ARABIC_BIG_LAYOUTS.has(screen.layout)) return arabicBigCanvas(screen, c, ctx, lines, H);
   ctx.font = bigFont(screen.bigFace, fit.px);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -372,6 +396,40 @@ function bigCanvas(screen) {
     for (let i = 0; i < screen.pages; i++) {
       ctx.fillStyle = i === screen.page ? BIG.color : BIG.barDim;
       ctx.fillRect(L.SCREEN_W - BIG.barW, Math.round(i * (segH + gap)), BIG.barW, Math.round(segH));
+    }
+  }
+  return c;
+}
+
+/** Buyuk Arapca sayfasi (arb / arbn): satirlar sagdan, blok dikeyde ortada; ince kontur (harekeler); basliksiz duzende
+ * birden cok sayfada sol kenarda sayfa cubugu (sag kenar yazinin basladigi yer). */
+function arabicBigCanvas(screen, c, ctx, lines, H) {
+  const fit = screen.big;
+  ctx.font = `${fit.px}px ${FONTS.quran.family}`;
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  const m = ctx.measureText('بِسْمِ ٱللَّهِ');
+  const asc = m.fontBoundingBoxAscent || fit.px * 1.0;
+  const desc = m.fontBoundingBoxDescent || fit.px * 0.5;
+  const blockH = lines.length * fit.lineH;
+  const y0 = Math.max(L.ARABIC_BIG.marginY, Math.round((H - blockH) / 2));
+  const inner = Math.round((fit.lineH - (asc + desc)) / 2 + asc);
+  ctx.fillStyle = BIG.color;
+  ctx.strokeStyle = BIG.color;
+  ctx.lineWidth = AR.stroke * fit.px / AR.fontPx;
+  const x = L.SCREEN_W - L.ARABIC_BIG.marginX;
+  lines.forEach((line, i) => {
+    const y = y0 + i * fit.lineH + inner;
+    ctx.strokeText(line, x, y);
+    ctx.fillText(line, x, y);
+  });
+  if (screen.pages > 1 && screen.layout === 'arbn') {
+    const gap = 6;
+    const segH = (H - gap * (screen.pages - 1)) / screen.pages;
+    for (let i = 0; i < screen.pages; i++) {
+      ctx.fillStyle = i === screen.page ? BIG.color : BIG.barDim;
+      ctx.fillRect(0, Math.round(i * (segH + gap)), BIG.barW, Math.round(segH));
     }
   }
   return c;
@@ -456,7 +514,7 @@ function digest(bytes) {
 
 // ------------------------------------------------------------------ gozluk
 
-const TILE_BASE = { arabic: 3, arabicn: 3, big: 10, bigh: 10, demob: 10 };
+const TILE_BASE = { arabic: 3, arabicn: 3, big: 10, bigh: 10, demob: 10, arb: 10, arbn: 10 };
 
 function pageDef(screen) {
   const Ld = L.LAYOUTS[screen.layout];
@@ -496,6 +554,10 @@ function imageKey(screen) {
   }
   if (screen.layout === 'demob') {
     return `demo|${bigFont(screen.bigFace, screen.demo.px)}|` + screen.demo.lines.join('\n');
+  }
+  if (ARABIC_BIG_LAYOUTS.has(screen.layout)) {
+    const fit = screen.big;
+    return `ar ${fit.px}|${screen.page}/${screen.pages}|` + (fit.pages[screen.page] || []).join('\n');
   }
   if (BIG_LAYOUTS.has(screen.layout)) {
     const fit = screen.big;
@@ -542,6 +604,7 @@ function screenDesc(screen) {
       (screen.bigFace ? ` ${screen.bigFace.id} ${screen.bigFace.weight}` : '') + ` ${screen.demo.lines.length}satir`;
   }
   if (screen.layout === 'demo') return `demo${screen.demoLevel} normal`;
+  if (ARABIC_BIG_LAYOUTS.has(screen.layout)) return `arapcab ${screen.big.px}px`;
   if (BIG_LAYOUTS.has(screen.layout)) {
     return `buyuk ${screen.big.px}px` + (screen.bigFixed ? ' sabit' : '') + (S.st && S.st.onePage ? ' tek' : '') +
       (screen.bigFace ? ` ${screen.bigFace.id} ${screen.bigFace.weight}` : '');
@@ -564,6 +627,7 @@ async function flush() {
         arabicLineCount: S.arabic.text === (S.st && S.st.arabic) ? S.arabic.lines.length : 0,
         manual: S.manual,
         fitBig: S.bigFace ? fitBig : null,
+        fitArabic: S.fonts[FONTS.quran.family] === true ? fitArabic : null,
         demoBig: S.bigFace ? demoBig : null,
         diag: S.connected ? '' : S.diag.lastError,
       });
@@ -626,7 +690,8 @@ async function apply(screen) {
     if (BIG_LAYOUTS.has(screen.layout)) {
       const c = screen.layout === 'demob' ? demoCanvas(screen) : bigCanvas(screen);
       drawPhoneCanvas('pv-big', c);
-      tiles = tilesFrom(c, Ld.tiles, 0, Ld.tiles[0].y, bigTileLut(screen.bigDim));
+      const lut = ARABIC_BIG_LAYOUTS.has(screen.layout) ? gammaLut(AR.gamma) : bigTileLut(screen.bigDim);
+      tiles = tilesFrom(c, Ld.tiles, 0, Ld.tiles[0].y, lut);
     } else {
       const c = arabicCanvas(screen.arabicPage);
       drawPhoneCanvas('pv-ar', c);
@@ -758,7 +823,7 @@ function drawPhonePreview(screen) {
     // gozluk yokken de onizleme
     if (!S.bridge) drawPhoneCanvas('pv-big', screen.layout === 'demob' ? demoCanvas(screen) : bigCanvas(screen));
     const hb = $('pv-hdr');
-    if (hb && screen.layout === 'bigh') hb.textContent = screen.header;
+    if (hb && (screen.layout === 'bigh' || screen.layout === 'arb')) hb.textContent = screen.header;
     return;
   }
   const h = $('pv-hdr');

@@ -16,8 +16,12 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Ayarlar → MUTE ON RECORDING: dinlerken telefonu sessize almak icin (Rahatsiz Etmeyin erisimi kullanici verir) -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <!-- Sadece G2 gozluk koprusu: 127.0.0.1'de yerel sunucu (soket icin gerekli; uygulama internete cikmaz) -->
+    <!-- G2 gozluk koprusu (127.0.0.1'de yerel sunucu, soket icin) ve Kur'an dinleme modu (ayet seslerini internetten
+         calma / indirme — everyayah.com). Namaz takibi (mikrofon) yine tamamen cevrimdisi. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Kur'an dinleme modu: arka planda calma (Media3 MediaSessionService, Android 14+) ve kiraat indirme (on plan) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <uses-feature
         android:name="android.hardware.microphone"
@@ -55,6 +59,21 @@
             android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
             android:value="Even Realities G2 gozluk icin yerel kopru (127.0.0.1): gozluk eklentisi okunan ayeti uygulamadan alir" />
     </service>
+    <!-- Kur'an dinleme modu: ayet seslerini calar (arka planda / ekran kapaliyken de; bildirim + kilit ekrani + kulaklik
+         dugmeleri). Uygulamadaki MediaController baglanir (recite/ReciteController). -->
+    <service
+        android:name=".recite.PlaybackService"
+        android:exported="true"
+        android:foregroundServiceType="mediaPlayback">
+        <intent-filter>
+            <action android:name="androidx.media3.session.MediaSessionService" />
+        </intent-filter>
+    </service>
+    <!-- Kur'an dinleme modu: kiraati telefona indirme (ayet / sure / tum kiraat; ilerleme bildirimi, iptal) -->
+    <service
+        android:name=".recite.ReciteDownloadService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
     <provider
     android:name="androidx.core.content.FileProvider"
     android:authorities="${applicationId}.fileprovider"

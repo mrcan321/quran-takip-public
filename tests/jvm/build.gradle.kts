@@ -29,6 +29,11 @@ sourceSets {
                 "com/tilavet/takip/audio/VoiceActivity.kt",
                 "com/tilavet/takip/data/MealLoader.kt",
                 "com/tilavet/takip/data/MealCatalog.kt",
+                // Kur'an dinleme modunun Android'siz kismi (oynatici servisi / arayuz haric)
+                "com/tilavet/takip/recite/Reciters.kt",
+                "com/tilavet/takip/recite/RecitePlan.kt",
+                "com/tilavet/takip/recite/RecitationDownloader.kt",
+                "com/tilavet/takip/recite/ReciteTypes.kt",
                 "android/**",
                 "*.kt",
             )

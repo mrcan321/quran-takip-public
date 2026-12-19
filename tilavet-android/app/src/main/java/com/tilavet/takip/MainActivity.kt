@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,7 @@ import com.tilavet.takip.ui.components.ShareDialog
 import com.tilavet.takip.util.RecordingCatalog
 import com.tilavet.takip.ui.components.SettingsSheet
 import com.tilavet.takip.ui.screens.MainScreen
+import com.tilavet.takip.ui.screens.ReciteScreen
 import com.tilavet.takip.ui.theme.LocalAppPalette
 import com.tilavet.takip.ui.theme.TilavetTheme
 import com.tilavet.takip.util.PhoneControl
@@ -157,8 +159,29 @@ private fun AppRoot(viewModel: MainViewModel, landscape: Boolean, onRotate: () -
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri -> if (uri != null) viewModel.setRecordingsFolder(uri) }
 
+    // Kur'an dinleme sayfasi acikken geri tusu sayfayi kapatir (calma surer; bildirimden / sayfadan durur)
+    BackHandler(enabled = state.recite.open) { viewModel.closeRecite() }
+
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
-        MainScreen(
+        if (state.recite.open) ReciteScreen(
+            state = state,
+            onClose = { viewModel.closeRecite() },
+            onOpenSettings = { viewModel.openSettings() },
+            onSelectAyah = { viewModel.reciteSelectAyah(it) },
+            onSelectSurah = { viewModel.reciteSelectSurah(it) },
+            onTogglePlay = { viewModel.reciteTogglePlay() },
+            onStop = { viewModel.reciteStop() },
+            onNext = { viewModel.reciteNext() },
+            onPrevious = { viewModel.recitePrevious() },
+            onSeek = { viewModel.reciteSeek(it) },
+            onReciter = { viewModel.setReciteReciter(it) },
+            onDisplay = { viewModel.setReciteDisplay(it) },
+            onMeal = { viewModel.setMealId(it) },
+            onDownload = { viewModel.reciteDownload(it) },
+            onCancelDownload = { viewModel.reciteCancelDownload() },
+            onDeleteDownloads = { viewModel.reciteDeleteDownloads() },
+            onClearDownloadMessage = { viewModel.reciteClearDownloadMessage() },
+        ) else MainScreen(
             state = state,
             onToggleListening = {
                 if (!state.isListening) {
@@ -184,6 +207,7 @@ private fun AppRoot(viewModel: MainViewModel, landscape: Boolean, onRotate: () -
             onSimStop = { viewModel.toggleListening() },
             landscape = landscape,
             onRotate = onRotate,
+            onOpenRecite = { viewModel.openRecite() },
         )
 
         state.reportFile?.let { f ->

@@ -83,7 +83,9 @@ MIN_TILES = {"font_atkinson_ince": 1, "font_atkinson_cok_kalin": 1, "font_lexend
              # demo: cerceve 4 karonun hepsinde → ilk demo ekrani 4 karo; yazi tipi / boyutu degisince yeniden cizilir
              "demo_4_buyuk": 4, "demo_4_atkinson_64": 1, "demo_4_inter_30": 1,
              # mealde ayet adi: ayni ayet, yazi degisti → yeniden cizilir
-             "ayet_adi_basta": 1, "ayet_adi_sonda": 1}
+             "ayet_adi_basta": 1, "ayet_adi_sonda": 1,
+             # dinleme modu: buyuk Arapca goruntusu gitmeli
+             "dinle_ar_kevser": 1, "dinle_besmele": 1}
 # bilerek bombos ekran (ust bilgi / durum yazisi gizli): gozluk goruntusunde cizili piksel OLMAMALI
 EXPECT_EMPTY = {"bos_ustsuz", "durum_gizli_bosta", "durum_gizli_dinleniyor"}
 
@@ -213,6 +215,20 @@ def scenario(arabic):
             ("ar_basliksiz_kursi", dict(BASE, surah=2, ayah=255, surahName="Bakara", surahAyahCount=286, progress=0.05,
                                         meal=AYETEL_KURSI_TR, arabic=AYETEL_KURSI_AR, showArabic=True, bigHeader=False),
              [], 3.0),
+            # Kur'an dinleme modu, gorunum ARAPÇA (/state arabicOnly): meal yok, tam ekran buyuk Arapca (arb / arbn);
+            # sure basindaki besmele ayet 0 ("Yâsîn · Besmele")
+            ("dinle_ar_kevser", dict(BASE, rakat="", status="Kur'an dinleniyor", surah=108, ayah=1, surahName="Kevser",
+                                     surahAyahCount=3, progress=0.5, meal="", arabic="إِنَّآ أَعۡطَيۡنَٰكَ ٱلۡكَوۡثَرَ ١",
+                                     showArabic=True, arabicOnly=True), [], 4.0),
+            ("dinle_ar_kursi_sonu", dict(BASE, rakat="", surah=2, ayah=255, surahName="Bakara", surahAyahCount=286,
+                                         progress=0.95, meal="", arabic=AYETEL_KURSI_AR, showArabic=True,
+                                         arabicOnly=True), [], 3.0),
+            ("dinle_ar_basliksiz", dict(BASE, rakat="", surah=2, ayah=255, surahName="Bakara", surahAyahCount=286,
+                                        progress=0.05, meal="", arabic=AYETEL_KURSI_AR, showArabic=True,
+                                        arabicOnly=True, bigHeader=False), [], 3.0),
+            ("dinle_besmele", dict(BASE, rakat="", surah=36, ayah=0, surahName="Yâsîn", surahAyahCount=83, progress=0.0,
+                                   meal="", arabic="بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ", showArabic=True,
+                                   arabicOnly=True), [], 3.0),
             ("ar_kapat", dict(BASE, surah=108, ayah=2, surahName="Kevser", surahAyahCount=3, progress=1.0,
                               meal="Şu halde Rabbin için namaz kıl ve kurban kes.", showArabic=False), [], 3.0),
         ]

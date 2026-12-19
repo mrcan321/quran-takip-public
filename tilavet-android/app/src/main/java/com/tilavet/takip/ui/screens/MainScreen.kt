@@ -116,6 +116,8 @@ fun MainScreen(
     // Ust bardaki dondur ikonu (MainActivity: sabit dikey / yatay, sensor yok); yatayda tek ust satir (LandscapeBar)
     landscape: Boolean = false,
     onRotate: (() -> Unit)? = null,
+    // Kur'an dinleme modu (alt barda kulaklik): dinleme sayfasini ac (ui/screens/ReciteScreen)
+    onOpenRecite: () -> Unit = {},
 ) {
     val palette = LocalAppPalette.current
     val style = LocalAppStyle.current
@@ -311,6 +313,8 @@ fun MainScreen(
                 onSimRecording = onSimRecording,
                 onSimPickFile = onSimPickFile,
                 onSimStop = onSimStop,
+                reciteActive = state.recite.active,
+                onOpenRecite = onOpenRecite,
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { footerHeightPx = it.height },
             )
         }
@@ -839,6 +843,8 @@ private fun Footer(
     onSimRecording: (File) -> Unit,
     onSimPickFile: () -> Unit,
     onSimStop: () -> Unit,
+    reciteActive: Boolean,
+    onOpenRecite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -883,7 +889,7 @@ private fun Footer(
             .fillMaxWidth()
             .then(container),
         verticalAlignment = if (style.ornate) Alignment.CenterVertically else Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(if (style.ornate) 14.dp else 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (style.ornate) 10.dp else 12.dp),
     ) {
         if (style.ornate) {
             OrnateFooterInfo(
@@ -921,6 +927,11 @@ private fun Footer(
                     AudioLevelBar(level = if (isListening) audioLevel else 0f, modifier = Modifier.width(50.dp))
                 }
             }
+        }
+
+        // Kur'an dinleme modu: ses tanimasiz, secilen kiraati dinleyip takip (yolda yururken; G2'ye de gider)
+        Box(modifier = Modifier.padding(bottom = if (style.ornate) 0.dp else 6.dp)) {
+            ReciteButton(active = reciteActive, onClick = onOpenRecite)
         }
 
         // Simulasyon: kayitli sesi mikrofon gibi oynat (menu: son oturum kayitlari + telefondan dosya)

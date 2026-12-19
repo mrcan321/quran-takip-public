@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -72,6 +73,9 @@ fun MushafList(
     showMeal: Boolean = true,
     // Yatayda false: liste elle kaydirilmaz (namazda ekrana dokunulmaz), sadece takip kaydirir
     userScrollEnabled: Boolean = true,
+    // Kur'an dinleme modu: ayete / sure basligina dokununca o ayet / sure secilir (null = dokunma yok — ana ekran)
+    onAyahClick: ((Int) -> Unit)? = null,
+    onSurahClick: ((Int) -> Unit)? = null,
 ) {
     LazyColumn(
         state = listState,
@@ -86,7 +90,31 @@ fun MushafList(
         ) { i ->
             val item = mushaf.itemAt(i)
             if (item < 0) {
-                SurahHeader(mushaf = mushaf, surah = -item, arabicSizeSp = arabicSizeSp, showArabic = showArabic)
+                if (onSurahClick != null) {
+                    Box(Modifier.clickable { onSurahClick(-item) }) {
+                        SurahHeader(mushaf = mushaf, surah = -item, arabicSizeSp = arabicSizeSp, showArabic = showArabic)
+                    }
+                } else {
+                    SurahHeader(mushaf = mushaf, surah = -item, arabicSizeSp = arabicSizeSp, showArabic = showArabic)
+                }
+            } else if (onAyahClick != null) {
+                Box(Modifier.clickable { onAyahClick(item) }) {
+                    AyahItem(
+                        mushaf = mushaf,
+                        ayah = item,
+                        isCurrent = item == currentAyah,
+                        tentative = tentative,
+                        dimmed = currentAyah != null && item != currentAyah,
+                        hlStart = hlStart,
+                        hlEnd = hlEnd,
+                        arabicSizeSp = arabicSizeSp,
+                        mealSizeSp = mealSizeSp,
+                        idleOpacity = idleOpacity,
+                        motion = motion,
+                        showArabic = showArabic,
+                        showMeal = showMeal,
+                    )
+                }
             } else {
                 AyahItem(
                     mushaf = mushaf,

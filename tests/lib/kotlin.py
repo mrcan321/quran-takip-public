@@ -162,6 +162,20 @@ def report():
     return {"report_passed": ok, "report_total": total, "report_failures": total - ok}, fails
 
 
+def recite(assets=None):
+    """Kur'an dinleme modu (JvmTests recite: kari listesi, calma plani, gozluk durumu, indirici; assets/asr/quran.bin varsa ayet
+    sayilari ondan da) → ({recite_passed, recite_total, recite_failures}, hatalar)."""
+    cmd = [str(JVM_BIN), "recite"] + ([str(assets)] if assets else [])
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    m = re.search(r"recite: (\d+)/(\d+)", p.stdout)
+    fails = [ln.strip() for ln in p.stdout.splitlines() if "HATA" in ln]
+    if not m:
+        return {"recite_passed": 0, "recite_total": 0, "recite_failures": 1}, \
+            fails + [f"cikti yok ({p.returncode}): {p.stderr[-500:]}"]
+    ok, total = int(m.group(1)), int(m.group(2))
+    return {"recite_passed": ok, "recite_total": total, "recite_failures": total - ok}, fails
+
+
 def glasses():
     """G2 gozluk koprusu kontrolleri (JvmTests glasses) → ({glasses_passed, glasses_total, glasses_failures}, hatalar)."""
     p = subprocess.run([str(JVM_BIN), "glasses"], capture_output=True, text=True, encoding="utf-8")

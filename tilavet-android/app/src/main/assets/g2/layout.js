@@ -190,6 +190,27 @@ export const LAYOUTS = {
       { x: 0, y: 144, w: 288, h: 144 }, { x: 288, y: 144, w: 288, h: 144 },
     ],
   },
+  // Kur'an dinleme modu, gorunum ARAPÇA (/state arabicOnly; kullanici: "ister orijinal Arapca ister meal isterse ikisi"):
+  // meal yok, ayet metni tam ekran buyuk Arapca (KFGQPC, telefonda cizilip 4 goruntu karosu — bigh / big ile ayni yerlesim).
+  // arb: ustte gozlugun kendi yazisiyla "Bakara: 255  1/2"; arbn: Ayarlar → G2 ÜST BİLGİ: KAPALI, ekranin tamami.
+  arb: {
+    header: { x: 0, y: 0, w: SCREEN_W, h: 31 },
+    body: { x: 0, y: 32, w: SCREEN_W, h: SCREEN_H - 32 },
+    bodyLines: 0,
+    tiles: [
+      { x: 0, y: 32, w: 288, h: 128 }, { x: 288, y: 32, w: 288, h: 128 },
+      { x: 0, y: 160, w: 288, h: 128 }, { x: 288, y: 160, w: 288, h: 128 },
+    ],
+  },
+  arbn: {
+    header: null,
+    body: { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H },
+    bodyLines: 0,
+    tiles: [
+      { x: 0, y: 0, w: 288, h: 144 }, { x: 288, y: 0, w: 288, h: 144 },
+      { x: 0, y: 144, w: 288, h: 144 }, { x: 288, y: 144, w: 288, h: 144 },
+    ],
+  },
   // Demo (Ayarlar → G2 DEMO, /state demo): gozlugun kendi yazisi, tum ekran tek kutu, kutu cercevesi ekranin dort
   // kenarinda (SDK metin kutusu kenarligi: kalinlik 0-5, gri ton 0-16 — even-g2-notes display.md), satirlar numarali
   demo: {
@@ -213,6 +234,18 @@ export const LAYOUTS = {
 };
 /** Arapca bandinda sayfa basina satir. */
 export const ARABIC_LINES = 2;
+
+/**
+ * Buyuk Arapca (dinleme modu, arb / arbn): ayet tek sayfaya sigan en buyuk puntoda (maxPx..minPx); minPx'te de sigmazsa
+ * en az sayfaya (fewestPages) bolunur — sayfa ayetin calinan yerine gore (/state progress: ses konumu / ayet suresi).
+ * Satir 1.85 em: harekeler (ustte fetha / sedde, altta kesra) satir arasinda; sagdan sola, sag kenarda marginX.
+ */
+export const ARABIC_BIG = { minPx: 28, maxPx: 72, step: 2, lineH: 1.85, marginX: 12, marginY: 2, w: SCREEN_W };
+
+/** Buyuk Arapca icin fitBigText secenekleri (alan yuksekligi: arb 256, arbn 288). */
+export function arabicBigOptions(h) {
+  return { ...ARABIC_BIG, h, fewestPages: true };
+}
 
 /**
  * Buyuk yazi (varsayilan, kullanici: "sadece meal, mumkun oldukca buyuk"): firmware fontu tek boy (27 px satir), daha
@@ -481,6 +514,8 @@ function headerLine(main, rakat, pageTag) {
 /** Ekrandaki ayet etiketi "A'râf: 55" — once sure adi, sonra ayet (uygulamadaki MushafData.ayahTag ile ayni; kullanici:
  * "7:55 gibi gostermesin"). Sure adi yoksa "Sure 7: 55". */
 export function ayahLabel(st) {
+  // Kur'an dinleme modunda sure basindaki besmele ayet 0 (telefonda ReciteItem.isBasmala)
+  if (st.ayah === 0) return `${st.surahName || 'Sure ' + st.surah} · Besmele`;
   return `${st.surahName || 'Sure ' + st.surah}: ${st.ayah}`;
 }
 
@@ -548,7 +583,12 @@ export function buildScreen(st, ui = {}) {
     return { ...base, layout: 'demo', body: joinLines(demoTextLines(demo)) };
   }
   const noHeader = !!st && st.bigHeader === false;
+  // Buyuk Arapca (dinleme modu, /state arabicOnly): sadece okunan ayet icin ve Kur'an fontu hazirsa (ui.fitArabic);
+  // zikir karti / durum yazisi / bos ekran ve font gelene kadar normal Arapca duzeni (bant + meal satirlari)
+  const arabicBig = !!(ui.connected && st && st.showArabic && st.arabicOnly === true && ui.fitArabic && st.listening &&
+    st.surah && !st.noteTitle && !st.blank);
   const layoutName = !(ui.connected && st) ? 'text'
+    : arabicBig ? (noHeader ? 'arbn' : 'arb')
     : st.showArabic ? (noHeader ? 'arabicn' : 'arabic')
       : st.bigText && ui.fitBig ? (noHeader ? 'big' : 'bigh') : (noHeader ? 'textn' : 'text');
   const rakatOf = (s) => (s.hideRakat === true ? '' : s.rakat || '');
@@ -574,6 +614,16 @@ export function buildScreen(st, ui = {}) {
     layout: layoutName, header: APP, headerColor: BRIGHT.header, body: ' ', bodyColor: BRIGHT.body,
     page: 0, pages: 1, autoPage: 0, arabicPage: -1, arabicPages: 0, big: null, bigDim: false, bigFixed: false,
   };
+  if (layoutName === 'arb' || layoutName === 'arbn') {
+    out.big = ui.fitArabic(st.arabic || ' ', bigAreaHeight(layoutName));
+    out.pages = out.big.pages.length;
+    const { page, auto } = pickPage(st, out.pages, ui.manual);
+    out.page = page;
+    out.autoPage = auto;
+    out.header = layoutName === 'arb'
+      ? headerLine(ayahLabel(st), rakatOf(st), out.pages > 1 ? `${page + 1}/${out.pages}` : '') : ' ';
+    return out;
+  }
   if (layoutName === 'big' || layoutName === 'bigh') {
     const withHeader = layoutName === 'bigh';
     const fit = (t) => ui.fitBig(sanitizeBig(t), st.textPx, bigAreaHeight(layoutName), st.fixedSize === true,

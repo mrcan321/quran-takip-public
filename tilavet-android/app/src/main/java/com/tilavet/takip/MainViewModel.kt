@@ -30,6 +30,15 @@ import com.tilavet.takip.data.MushafData
 import com.tilavet.takip.data.SettingsRepository
 import com.tilavet.takip.glasses.GlassesBridge
 import com.tilavet.takip.glasses.GlassesState
+import com.tilavet.takip.recite.DownloadUi
+import com.tilavet.takip.recite.PlaybackService
+import com.tilavet.takip.recite.ReciteController
+import com.tilavet.takip.recite.ReciteDownloadService
+import com.tilavet.takip.recite.ReciteGlasses
+import com.tilavet.takip.recite.ReciteItem
+import com.tilavet.takip.recite.RecitePlan
+import com.tilavet.takip.recite.ReciteUi
+import com.tilavet.takip.recite.Reciters
 import com.tilavet.takip.session.ChunkResult
 import com.tilavet.takip.session.ChunkStatus
 import com.tilavet.takip.session.EzanEvent
@@ -133,6 +142,14 @@ data class UiState(
     val bgUnrestricted: Boolean = true,
     /** Rahatsiz Etmeyin erisimi (MUTE ON RECORDING tam sessiz icin). */
     val dndAccess: Boolean = false,
+    // === Kur'an dinleme modu (recite/, ui/screens/ReciteScreen) ===
+    /** Oynatici durumu: sayfa acik mi, calan / secili ayet, konum. */
+    val recite: ReciteUi = ReciteUi(),
+    /** Kiraat indirme (ReciteDownloadService). */
+    val reciteDownload: DownloadUi = DownloadUi(),
+    /** Secili kariden telefonda olan dosya sayisi / boyutu (indirme menusu; -1 = henuz bakilmadi). */
+    val reciteLocalFiles: Int = -1,
+    val reciteLocalBytes: Long = 0,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -214,6 +231,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // QuranIndex/MealLoader hem acilista (Mushaf) hem pipeline'da yuklenir — iki kere acilmasin
     private val loadMutex = Mutex()
 
+    // Kur'an dinleme modu: oynatici ayri serviste (PlaybackService, arka planda / ekran kapaliyken calar), indirme
+    // ReciteDownloadService'te. Kullanici (19.12): "ses tanima kullanmadan yolda yururken Kur'an dinleyip takip etsin".
+    private val recite = ReciteController(application, viewModelScope)
+    /** Son dinlenen ayet ayarlardan geri yuklendi (once yuklenmeden 1:1 kaydedilmesin). */
+    private var reciteRestored = false
+
     init {
         recorder.onSilenced = { silenced, why -> onMicSilenced(silenced, why) }
         // Uygulama dinlerken kapandiysa (MUTE ON RECORDING) telefon sessizde kalmasin
@@ -235,7 +258,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 applyGlasses(s.glassesEnabled)
                 applyMeal(s.mealId)
+                recite.setReciter(Reciters.byId(s.reciteReciter), restart = false)
             }
+        }
+
+        // Kur'an dinleme modu: oynatici / indirme durumu → ekran + gozluk; dinlenen ayet ayarlara (sayfa acilinca oradan)
+        recite.titleOf = ::reciteTitle
+        viewModelScope.launch {
+            recite.ui.collect { r -> _state.update { it.copy(recite = r) } }
+        }
+        viewModelScope.launch {
+            recite.ui.map { it.item }.distinctUntilChanged().collect { item ->
+                if (reciteRestored) settingsRepo.setReciteLast(item.surah, item.ayah)
+            }
+        }
+        viewModelScope.launch {
+            var wasRunning = false
+            ReciteDownloadService.status.collect { d ->
+                _state.update { it.copy(reciteDownload = d) }
+                if (wasRunning && !d.running) refreshReciteLocal()
+                wasRunning = d.running
+            }
+        }
+        // Uygulama kapatilmisken arka planda calmaya devam eden oynatici: yeniden baglan, dinleme sayfasini ac
+        if (PlaybackService.running) {
+            reciteRestored = true
+            recite.setOpen(true)
         }
 
         // Gozluk: ekran durumu → GlassesState (ses seviyesi gibi alakasiz degisiklikler ayni durumu uretir, gitmez)
@@ -277,7 +325,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // GERCEK PIPELINE — mock kaldirildi
     // ============================================================
     fun toggleListening() {
-        if (_state.value.isListening) stopPipeline() else startPipeline(recorder)
+        if (_state.value.isListening) {
+            stopPipeline()
+        } else {
+            // kiraat calarken mikrofon onu da duyar: Kur'an dinleme durur
+            if (_state.value.recite.active) recite.stop()
+            startPipeline(recorder)
+        }
     }
 
     // ============================================================
@@ -314,6 +368,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startSimulation(name: String, open: () -> InputStream) {
+        if (_state.value.recite.active) recite.stop()
         if (_state.value.isListening) stopPipeline()
         viewModelScope.launch {
             // Baslik once okunur: WAV degilse / bozuksa pipeline hic baslamaz, hata ekranda
@@ -1146,6 +1201,126 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ============================================================
+    // KUR'AN DINLEME MODU — bkz. recite/, ui/screens/ReciteScreen
+    // ============================================================
+
+    /** Dinleme sayfasini ac: son dinlenen ayet secili gelir (calmiyorsa). Mikrofon dinliyorsa oynat'a basinca durur. */
+    fun openRecite() {
+        recite.setOpen(true)
+        if (!reciteRestored) {
+            viewModelScope.launch {
+                val s = settingsRepo.settings.first()
+                recite.setReciter(Reciters.byId(s.reciteReciter), restart = false)
+                if (!_state.value.recite.active) recite.select(ReciteItem(s.reciteSurah, s.reciteAyah))
+                reciteRestored = true
+            }
+        }
+        refreshReciteLocal()
+    }
+
+    /** Sayfayi kapat (calma surer — bildirimden / sayfadan durdurulur; calmiyorsa gozluk normal ekrana doner). */
+    fun closeRecite() {
+        recite.setOpen(false)
+        ReciteDownloadService.clearMessage()
+    }
+
+    /** Listede ayete dokunuldu (global ayet indeksi). */
+    fun reciteSelectAyah(globalAyah: Int) {
+        val m = _state.value.mushaf ?: return
+        recite.select(ReciteItem(m.surahOf(globalAyah), m.ayahNumber(globalAyah)))
+    }
+
+    /** Sure listesinden sure secildi: surenin basi (besmeleli surede besmele). */
+    fun reciteSelectSurah(surah: Int) {
+        if (surah !in 1..RecitePlan.SURAH_COUNT) return
+        recite.select(ReciteItem(surah, if (RecitePlan.hasBasmala(surah)) 0 else 1))
+    }
+
+    fun reciteTogglePlay() {
+        if (!_state.value.recite.playing && _state.value.isListening) stopPipeline()
+        recite.togglePlay()
+    }
+
+    fun reciteStop() = recite.stop()
+    fun reciteNext() = recite.next()
+    fun recitePrevious() = recite.previous()
+    fun reciteSeek(ms: Long) = recite.seekTo(ms)
+
+    fun setReciteReciter(id: String) {
+        val r = Reciters.byId(id)
+        recite.setReciter(r)
+        viewModelScope.launch { settingsRepo.setReciteReciter(r.id) }
+        refreshReciteLocal(r.id)
+    }
+
+    fun setReciteDisplay(mode: String) {
+        viewModelScope.launch { settingsRepo.setReciteDisplay(mode) }
+    }
+
+    /** Indir: [kind] ReciteDownloadService.KIND_AYAH (secili ayet) / KIND_SURAH (secili sure) / KIND_ALL. */
+    fun reciteDownload(kind: String) {
+        val st = _state.value
+        val item = st.recite.item
+        val name = st.mushaf?.surahNameTr(item.surah) ?: "Sure ${item.surah}"
+        val what = when (kind) {
+            ReciteDownloadService.KIND_ALL -> "Tüm Kur'an"
+            ReciteDownloadService.KIND_SURAH -> "$name suresi"
+            else -> if (item.isBasmala) "Besmele" else "$name: ${item.ayah}"
+        }
+        ReciteDownloadService.start(getApplication(), recite.reciter.id, kind, item.surah, item.ayah, what)
+    }
+
+    fun reciteCancelDownload() = ReciteDownloadService.cancel()
+
+    fun reciteClearDownloadMessage() = ReciteDownloadService.clearMessage()
+
+    /** Secili karinin indirilmis dosyalarini sil (calan dosya varsa calma internetten surer — sonraki ayetten). */
+    fun reciteDeleteDownloads() {
+        val id = recite.reciter.id
+        viewModelScope.launch(Dispatchers.IO) {
+            val freed = recite.downloader.delete(id)
+            SessionLog.d(TAG, "[dinle] indirilenler silindi: $id ${freed / 1024} KB")
+            refreshReciteLocal(id)
+        }
+    }
+
+    private fun refreshReciteLocal(id: String = recite.reciter.id) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val n = recite.downloader.downloadedFiles(id).size
+            val b = recite.downloader.sizeBytes(id)
+            _state.update { it.copy(reciteLocalFiles = n, reciteLocalBytes = b) }
+        }
+    }
+
+    /** Bildirim / kilit ekrani basligi: "Bakara 2:255", "Yâsîn · Besmele". */
+    private fun reciteTitle(item: ReciteItem): String {
+        val name = _state.value.mushaf?.surahNameTr(item.surah) ?: "Sure ${item.surah}"
+        return if (item.isBasmala) "$name · Besmele" else "$name ${item.surah}:${item.ayah}"
+    }
+
+    /** Dinleme modunda gozluk: calan ayet + meal / Arapca (dinleme sayfasindaki gorunum), G2 ayarlari [base]'den. */
+    private fun reciteGlassesState(s: UiState, base: GlassesState): GlassesState? {
+        val m = s.mushaf ?: return null
+        val r = s.recite
+        val item = r.item
+        // besmele ogesi: Fatiha 1:1'in metni / meali
+        val a = m.ayahIndex(if (item.isBasmala) 1 else item.surah, if (item.isBasmala) 1 else item.ayah) ?: return null
+        val display = s.settings.reciteDisplay
+        val arabic = m.words(a).joinToString(" ") + if (item.isBasmala) "" else " " + arabicDigits(item.ayah)
+        return ReciteGlasses.state(
+            base = base,
+            item = item,
+            surahName = m.surahNameTr(item.surah),
+            surahAyahCount = m.surahAyahCount(item.surah),
+            meal = m.meal(a) ?: "",
+            arabic = arabic,
+            display = display,
+            playing = r.playing,
+            progress = if (r.active) ReciteGlasses.progress(r.positionMs, r.durationMs) else 0.0,
+        )
+    }
+
+    // ============================================================
     // G2 GOZLUK — bkz. glasses/GlassesBridge, assets/g2 (Even Hub eklentisi)
     // ============================================================
 
@@ -1242,6 +1417,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?.let { " $it" } ?: "")
             "normal" -> " · normal yazı"
             "arapca" -> " · arapça + meal"
+            // Kur'an dinleme: tam ekran Arapca ("arapcab 48px")
+            "arapcab" -> " · büyük arapça" + (parts.getOrNull(1)?.removeSuffix("px")?.toIntOrNull()?.let { " $it px" } ?: "")
             else -> ""
         }
     }
@@ -1318,6 +1495,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Ses kesildi: ayet metni yok, gozlukte bos ekran / ust satirda rekat (zikir / ezan karti varsa o gosterilir)
         if (s.textHidden && s.isListening) return base.copy(blank = true)
+        // Kur'an dinleme modu (mikrofon kapaliyken): calan / secili ayet, gorunum dinleme sayfasindan
+        if (!s.isListening && (s.recite.open || s.recite.active)) reciteGlassesState(s, base)?.let { return it }
         val m = s.mushaf ?: return base
         val a = s.currentAyah ?: return base
         val surah = m.surahOf(a)
@@ -1342,6 +1521,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         glasses?.stop()
         glasses = null
         ListenService.setGlasses(getApplication(), false)
+        // oynatici serviste calmaya devam eder (arka planda dinleme); sadece baglanti birakilir
+        recite.release()
         stopPipeline()
         recorder.stop()
         asrEngine.close()

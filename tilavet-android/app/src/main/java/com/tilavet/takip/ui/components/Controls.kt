@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.*
@@ -151,30 +152,64 @@ fun SimButton(
     simActive: Boolean,
     onClick: () -> Unit,
 ) {
+    RoundToggleButton(
+        icon = Icons.Filled.AudioFile,
+        active = simActive,
+        contentDescription = if (simActive) "Simülasyonu durdur" else "Simülasyon (kayıtlı ses)",
+        onClick = onClick,
+    )
+}
+
+/* ============================================================
+ * Kur'an dinleme modu butonu (alt barda simulasyonun solunda): dinleme sayfasini acar; kiraat calarken vurgulu.
+ * ============================================================ */
+@Composable
+fun ReciteButton(
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    RoundToggleButton(
+        icon = Icons.Filled.Headphones,
+        active = active,
+        contentDescription = "Kur'an dinle",
+        onClick = onClick,
+    )
+}
+
+/** Alt bardaki 44 dp yuvarlak dugme (simulasyon / dinleme): bosta sade, [active] iken vurgulu. */
+@Composable
+fun RoundToggleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp = 44.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 18.dp,
+) {
     val palette = LocalAppPalette.current
     val style = LocalAppStyle.current
     val haptic = LocalHapticFeedback.current
     val bg = when {
-        style.ornate && simActive -> palette.accent
+        style.ornate && active -> palette.accent
         style.ornate -> style.mint
-        simActive -> palette.accent.copy(alpha = 0.18f)
+        active -> palette.accent.copy(alpha = 0.18f)
         else -> palette.bgElev
     }
     val borderColor = when {
-        style.ornate && simActive -> style.gold
+        style.ornate && active -> style.gold
         style.ornate -> style.gold.copy(alpha = 0.35f)
-        simActive -> palette.accent
+        active -> palette.accent
         else -> palette.borderStrong
     }
     val tint = when {
-        style.ornate && simActive -> style.onHeader
+        style.ornate && active -> style.onHeader
         style.ornate -> palette.accent
-        simActive -> palette.accent
+        active -> palette.accent
         else -> palette.fgDim
     }
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(size)
             .background(color = bg, shape = CircleShape)
             .border(width = 1.dp, color = borderColor, shape = CircleShape)
             .clickable(
@@ -187,10 +222,10 @@ fun SimButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = Icons.Filled.AudioFile,
-            contentDescription = if (simActive) "Simülasyonu durdur" else "Simülasyon (kayıtlı ses)",
+            imageVector = icon,
+            contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(iconSize)
         )
     }
 }
