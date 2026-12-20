@@ -40,6 +40,12 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         private const val RESTART_THRESHOLD_MS = 3000L
         /** Sayfa beklemesi bu kadardan az degisirse oge yeniden kurulmaz (sure dosya acilinca netlesir). */
         private const val HOLD_TOLERANCE_MS = 150L
+        /**
+         * Calan ayetin bitmesine bu kadardan az kaldiysa SONRAKI oge degistirilmez: oynatici siradaki ayeti onceden okuyup
+         * cozmeye baslamis olabilir (ses cikis tamponu ~0.75 sn + kod cozucu); o oge listeden cikarsa oynatici sifirlanir →
+         * ayet gecisinde kisa kopma. Bekleme / sayfa beklemesi degisikligi bir sonraki ayetten gecerli olur.
+         */
+        private const val EDIT_GUARD_MS = 1500L
 
         /** Indirilen kiraat dosyalari: uygulamaya ozel harici depo (izin gerekmez, kaldirinca silinir); yoksa ic depo. */
         fun storageRoot(ctx: Context): File = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "recitations")
@@ -115,6 +121,8 @@ class ReciteController(private val app: Application, private val scope: Coroutin
             controller = c
             c.addListener(listener)
             _ui.update { it.copy(connected = true) }
+            // calan servise yeniden baglanildi: listedeki bekleme ayardakiyle ayni mi
+            reconcileGap()
             sync()
             val p = pending
             pending = null
@@ -158,19 +166,44 @@ class ReciteController(private val app: Application, private val scope: Coroutin
      * ayet kesilmez — kendi beklemesiyle biter); yoksa sadece sonraki calma listesi icin.
      */
     fun setGap(ms: Long) {
-        val v = ms.coerceAtLeast(0L)
-        if (v == gapMs) return
-        gapMs = v
+        gapMs = ms.coerceAtLeast(0L)
+        reconcileGap()
+    }
+
+    /** Ogenin istegindeki ayet arasi bekleme (bekleme 0 iken istekte extras yok → 0). */
+    private fun itemGap(m: MediaItem): Long = m.requestMetadata.extras?.getLong(ReciteGap.EXTRA_GAP_MS, 0L) ?: 0L
+
+    /**
+     * Calma listesindeki ogeler [gapMs] ile ayni mi (oynaticidaki gercek liste — ayar uygulama kapaliyken degistiyse de):
+     * farkli olanlar varsa calan ayetten sonrakiler yeniden eklenir; hepsi ayniysa liste hic ellenmez (onceden yuklenmis
+     * siradaki ayet bozulmasin). Calan ayetin bitmesine az kaldiysa siradaki oge yerinde kalir (bkz. EDIT_GUARD_MS).
+     */
+    private fun reconcileGap() {
         val c = controller ?: return
-        if (c.mediaItemCount == 0) return
+        val count = c.mediaItemCount
+        if (count == 0) return
         var from = c.currentMediaItemIndex + 1
         // calan ayetin sayfa beklemesi yerinde kalir
-        if (from < c.mediaItemCount && ReciteItem.isHoldId(c.getMediaItemAt(from).mediaId)) from++
-        if (from >= c.mediaItemCount) return
-        val rest = (from until c.mediaItemCount).mapNotNull { ReciteItem.fromMediaId(c.getMediaItemAt(it).mediaId) }
-        c.removeMediaItems(from, c.mediaItemCount)
+        if (from < count && ReciteItem.isHoldId(c.getMediaItemAt(from).mediaId)) from++
+        if (nearEnd(c) && from < count) from++
+        if (from >= count) return
+        val differs = (from until count).any {
+            val m = c.getMediaItemAt(it)
+            !ReciteItem.isHoldId(m.mediaId) && itemGap(m) != gapMs
+        }
+        if (!differs) return
+        val rest = (from until count).mapNotNull { ReciteItem.fromMediaId(c.getMediaItemAt(it).mediaId) }
+        c.removeMediaItems(from, count)
         c.addMediaItems(rest.map { mediaItem(it) })
-        SessionLog.d(TAG, "[dinle] ayet arasi bekleme ${v} ms (${rest.size} oge yeniden eklendi)")
+        SessionLog.d(TAG, "[dinle] ayet arasi bekleme ${gapMs} ms (${rest.size} oge yeniden eklendi)")
+    }
+
+    /** Calan ogenin bitmesine [EDIT_GUARD_MS]'den az kaldi (siradaki oge oynaticida okunuyor olabilir). */
+    private fun nearEnd(c: MediaController): Boolean {
+        if (!c.playWhenReady) return false
+        val dur = c.duration
+        if (dur == C.TIME_UNSET || dur <= 0) return false
+        return dur - c.currentPosition < EDIT_GUARD_MS
     }
 
     /** Ayet sec: calma listesi varsa (caliyor / duraklatildi) o ayete gecilir, yoksa sadece secilir (oynat ile baslar). */
@@ -273,6 +306,8 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         if (c.mediaItemCount == 0) return
         val cur = c.currentMediaItemIndex
         if (cur !in 0 until c.mediaItemCount || c.getMediaItemAt(cur).mediaId != item.mediaId) return
+        // ayetin sonuna az kaldi: siradaki oge (bekleme ya da sonraki ayet) okunuyor olabilir — dokunma (gecis kopmasin)
+        if (nearEnd(c)) return
         val nextIdx = cur + 1
         val next = if (nextIdx < c.mediaItemCount) c.getMediaItemAt(nextIdx) else null
         val has = next != null && next.mediaId == item.holdMediaId
@@ -387,11 +422,12 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         return MediaItem.Builder()
             .setMediaId(item.mediaId)
             .setUri(uri)
-            // adres + ayet arasi bekleme servise istekle gider (bkz. PlaybackService.onAddMediaItems, GapMediaSourceFactory)
+            // adres + ayet arasi bekleme servise istekle gider (bkz. PlaybackService.onAddMediaItems, GapMediaSourceFactory);
+            // bekleme kapaliyken extras yok — oge APK #163'teki (beklemesiz) ile birebir ayni
             .setRequestMetadata(
                 MediaItem.RequestMetadata.Builder()
                     .setMediaUri(uri)
-                    .setExtras(Bundle().apply { putLong(ReciteGap.EXTRA_GAP_MS, gapMs) })
+                    .apply { if (gapMs > 0) setExtras(Bundle().apply { putLong(ReciteGap.EXTRA_GAP_MS, gapMs) }) }
                     .build()
             )
             .setMediaMetadata(
@@ -415,8 +451,8 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         val buffering = c.playbackState == Player.STATE_BUFFERING && c.playWhenReady
         val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val local = current?.requestMetadata?.mediaUri?.scheme == "file"
-        // calan ogenin kendi beklemesi (ayar degisince calan oge eski beklemeyle biter); istekte yoksa ayardaki
-        val gap = current?.requestMetadata?.extras?.getLong(ReciteGap.EXTRA_GAP_MS, -1L)?.takeIf { it >= 0 } ?: gapMs
+        // calan ogenin kendi beklemesi (ayar degisince calan oge eski beklemeyle biter; istekte extras yoksa 0)
+        val gap = current?.let { itemGap(it) } ?: gapMs
         val pos = c.currentPosition.coerceAtLeast(0L)
         _ui.update { st ->
             if (holding) {

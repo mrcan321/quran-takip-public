@@ -317,6 +317,16 @@ telefona geçmiyordu.
     `ReciteItem.holdMediaId` "2:282#sayfa", `GapMediaSourceFactory` sadece `SilenceMediaSource`) — oynatıcı duraklamaz
     (bildirim / arka plan / ses odağı aynı; duraklat-devam arka planda ön plan servisi sorunu çıkarabilirdi). Beklemede sayfada
     "BEKLEME", ⏮ / sarma biten ayete. Gözlük bağlı değilse / sayfa sayısı gelmediyse bekleme yok.
+- **Ayet geçişinde kopma (APK #165 kullanıcı: "bekleme kapalıyken bile ayetler arasında anlık bir kopma hissi, eskiden böyle
+  değildi sanki"):** kodda bekleme 0 iken ses yolu APK #163'le aynı (fabrika kaynağı aynen döndürüyor) — kesin sebep telefonda
+  ölçülmedi. Yapılanlar (APK #166+): bekleme 0 iken öğe isteğinde extras yok (#163'le birebir); çalma listesi değişiklikleri
+  (bekleme ayarı, sayfa beklemesi) çalan ayetin bitmesine < 1.5 sn kala **sıradaki öğeye dokunmaz** (`EDIT_GUARD_MS`: oynatıcı
+  sıradaki ayeti önceden okuyor — o öğe çıkarsa sıfırlanır → geçişte kopma); bekleme ayarı çalma listesindeki gerçek öğelerle
+  karşılaştırılır (`reconcileGap`, servise yeniden bağlanınca da), aynıysa liste hiç ellenmez. Tanı (`PlaybackService.Diagnostics`,
+  logcat → 📤): `[dinle] gecis → 1:3 (onde yuklu N ms)` her otomatik geçişte, `ses kesintisi (cikis tamponu bosaldi)`,
+  `ses cikisi acildi #2 … yeniden acildi` (dosyalar farklı örnekleme hızı / kanal), `ses bicimi degisti`, `ses yuklenirken
+  bekledi N ms`. `tools/kiraat_gecis.py` (derleme.yml `kiraat` işi, CI'da): kâri başına ardışık ayet dosyalarının baş / son
+  sessizliği (geçişteki toplam sessizlik), biçim değişimi, LAME başlığı.
 - Ayarlar (DataStore): `reciteReciter` (varsayılan Alafasy_128kbps), `reciteDisplay` (İKİSİ), `reciteSurah` / `reciteAyah` (son
   dinlenen — sayfa açılınca oradan). Log: `[dinle] <kâri> Bakara 2:255 (32 oge)`, `[indir] basladi / bitti`.
 - Test: JVM `recite` (62 kontrol, CI'da quran.bin ile 63: kâriler, plan — 6236 ayet + 112 besmele yürüyüş, önceki/sonraki sure sınırları, dosya adları,

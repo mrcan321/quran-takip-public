@@ -13,6 +13,7 @@ on:
       - "!**.md"
       - ".github/workflows/derleme.yml"
       - "tools/kiraat_yokla.py"
+      - "tools/kiraat_gecis.py"
   workflow_dispatch:
 
 concurrency:
@@ -45,8 +46,14 @@ jobs:
   kiraat:
     name: Kiraat adresleri (EveryAyah)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - name: Karileri yokla
         run: python3 tools/kiraat_yokla.py
+      # ayet gecisi: dosyalarin bas / son sessizligi, bicim degisimi, LAME basligi (kullanici APK #165: "gecislerde kopma")
+      - name: Ayet gecisi olcumu
+        continue-on-error: true
+        run: |
+          pip install --quiet soundfile==0.12.1 numpy
+          python3 tools/kiraat_gecis.py
