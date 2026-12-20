@@ -302,7 +302,7 @@ telefona geçmiyordu.
   ARAPÇA'da sesle (son sayfa beklemede kalır).
   CI (commit 6d0c46d): Android derlemesi, test kapısı (g2 + glasses, recite 63/63, kötüleşen 0) ve G2 simülatörü yeşil; ses
   tanıma kararlarına dokunulmadı. Telefonda denenmedi (bekleme sesi, kaydırıcı değişince sıradaki ayetler).
-- **Sayfa süresi — sureyle sayfalama (APK #166+, Ayarlar → G2 GÖZLÜK: G2 SAYFALAMA: SAYFA SÜRESİ, 0-10 sn, 0.1 adım,
+- **Sayfa süresi — sureyle sayfalama (APK #168+, Ayarlar → G2 GÖZLÜK: G2 SAYFALAMA: SAYFA SÜRESİ, 0-10 sn, 0.1 adım,
   varsayılan KAPALI; `glassesPageTenths`):** kullanıcı (20.12): "paging olduğunda her sayfanın kaç saniye ekranda bekleyeceğini
   ayarlardan set edebilsin, ayar yapmazsa şu anki gibi kalsın; namaz esnasındaki paging için de geçerli olsun". Açıkken uzun ayetin
   her sayfası gözlükte bu kadar kalır, sonra sonraki sayfa; son sayfa ayet değişene kadar (`glasses/GlassesPaging`, JVM testli).
@@ -319,7 +319,7 @@ telefona geçmiyordu.
     "BEKLEME", ⏮ / sarma biten ayete. Gözlük bağlı değilse / sayfa sayısı gelmediyse bekleme yok.
 - **Ayet geçişinde kopma (APK #165 kullanıcı: "bekleme kapalıyken bile ayetler arasında anlık bir kopma hissi, eskiden böyle
   değildi sanki"):** kodda bekleme 0 iken ses yolu APK #163'le aynı (fabrika kaynağı aynen döndürüyor) — kesin sebep telefonda
-  ölçülmedi. Yapılanlar (APK #166+): bekleme 0 iken öğe isteğinde extras yok (#163'le birebir); çalma listesi değişiklikleri
+  ölçülmedi. Yapılanlar (APK #168+): bekleme 0 iken öğe isteğinde extras yok (#163'le birebir); çalma listesi değişiklikleri
   (bekleme ayarı, sayfa beklemesi) çalan ayetin bitmesine < 1.5 sn kala **sıradaki öğeye dokunmaz** (`EDIT_GUARD_MS`: oynatıcı
   sıradaki ayeti önceden okuyor — o öğe çıkarsa sıfırlanır → geçişte kopma); bekleme ayarı çalma listesindeki gerçek öğelerle
   karşılaştırılır (`reconcileGap`, servise yeniden bağlanınca da), aynıysa liste hiç ellenmez. Tanı (`PlaybackService.Diagnostics`,
