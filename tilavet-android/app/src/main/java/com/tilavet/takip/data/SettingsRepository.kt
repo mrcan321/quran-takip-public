@@ -7,6 +7,7 @@ import com.tilavet.takip.audio.TextHold
 import com.tilavet.takip.glasses.GlassesState
 import com.tilavet.takip.recite.RecitePlan
 import com.tilavet.takip.recite.ReciteDisplay
+import com.tilavet.takip.recite.ReciteGap
 import com.tilavet.takip.recite.Reciters
 import com.tilavet.takip.report.ReportHtml
 import com.tilavet.takip.ui.theme.AppTheme
@@ -96,6 +97,9 @@ data class AppSettings(
     val reciteDisplay: String = ReciteDisplay.BOTH,
     val reciteSurah: Int = 1,
     val reciteAyah: Int = 1,
+    // Ayarlar → AYET ARASI BEKLEME: her ayetin sesinden sonra bu kadar sessizlik (0.1 sn birimi, 0-100 = 0-10 sn; 0 = kapali).
+    // Kullanici: meale yetisemeyen okuma icin (bkz. ReciteGap)
+    val reciteGapTenths: Int = 0,
     // === TUNER (debug) ===
     val minConfidence: Int = 55,           // 0-100, normal match esik (kilitli iken); 27.10 ayar denemesi 50 → 55
     val minConfidenceFirstLock: Int = 70,  // 0-100, ilk kilit / kilit-terk esik
@@ -148,6 +152,7 @@ class SettingsRepository(private val context: Context) {
         val RECITE_DISPLAY = stringPreferencesKey("recite_display")
         val RECITE_SURAH = intPreferencesKey("recite_surah")
         val RECITE_AYAH = intPreferencesKey("recite_ayah")
+        val RECITE_GAP_TENTHS = intPreferencesKey("recite_gap_tenths")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -197,6 +202,7 @@ class SettingsRepository(private val context: Context) {
                 val s = (prefs[Keys.RECITE_SURAH] ?: 1).coerceIn(1, RecitePlan.SURAH_COUNT)
                 a.coerceIn(if (RecitePlan.hasBasmala(s)) 0 else 1, RecitePlan.ayahCount(s))
             },
+            reciteGapTenths = (prefs[Keys.RECITE_GAP_TENTHS] ?: 0).coerceIn(0, ReciteGap.MAX_TENTHS),
         )
     }
 
@@ -352,6 +358,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setReciteDisplay(mode: String) {
         context.dataStore.edit { it[Keys.RECITE_DISPLAY] = ReciteDisplay.of(mode) }
+    }
+
+    suspend fun setReciteGapTenths(v: Int) {
+        context.dataStore.edit { it[Keys.RECITE_GAP_TENTHS] = v.coerceIn(0, ReciteGap.MAX_TENTHS) }
     }
 
     /** En son dinlenen / secilen ayet (besmele = 0). */

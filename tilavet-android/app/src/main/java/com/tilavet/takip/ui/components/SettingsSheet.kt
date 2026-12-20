@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Tune
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tilavet.takip.audio.TextHold
+import com.tilavet.takip.recite.ReciteGap
 import com.tilavet.takip.report.ReportHtml
 import com.tilavet.takip.data.AppSettings
 import com.tilavet.takip.data.MealCatalog
@@ -64,6 +66,7 @@ fun SettingsSheet(
     onIdleOpacity: (Int) -> Unit,
     onSkippedAyahTenths: (Int) -> Unit = {},
     onTextHoldTenths: (Int) -> Unit = {},
+    onReciteGapTenths: (Int) -> Unit = {},
     onReportNamazCount: (Int) -> Unit = {},
     onAutoStopAfterNamaz: (Boolean) -> Unit = {},
     onAdvancedTestMode: (Boolean) -> Unit = {},
@@ -329,6 +332,24 @@ fun SettingsSheet(
                         ActionButton(label = "İZİN VER", onClick = onRequestBackground)
                         Spacer(Modifier.height(6.dp))
                     }
+                }
+
+                CategoryHeader("Kur'an dinleme", Icons.Filled.Headphones)
+
+                // === Ayet arasi bekleme: dinleme modunda her ayetin sesinden sonra sessizlik (bkz. recite/ReciteGap) ===
+                SettingGroup(
+                    label = "AYET ARASI BEKLEME",
+                    trailing = ReciteGap.label(settings.reciteGapTenths),
+                    hint = "Kur'an dinlerken her ayetin sesi bitince bu kadar beklenir, sonra sonraki ayete geçilir — meale " +
+                        "yetişmek için. Beklerken telefonda ve gözlükte biten ayet kalır; meal birden çok sayfaysa bekleme " +
+                        "süresi de sayfalara paylaşılır (her sayfa eşit süre).",
+                ) {
+                    AppSlider(
+                        value = settings.reciteGapTenths.toFloat(),
+                        onValueChange = { onReciteGapTenths(it.roundToInt()) },
+                        valueRange = 0f..ReciteGap.MAX_TENTHS.toFloat(),
+                        steps = ReciteGap.MAX_TENTHS - 1,     // 0.1 sn adimlar
+                    )
                 }
 
                 CategoryHeader("Rapor", Icons.Filled.Description)

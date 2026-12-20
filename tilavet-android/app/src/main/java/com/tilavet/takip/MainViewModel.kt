@@ -33,7 +33,9 @@ import com.tilavet.takip.glasses.GlassesState
 import com.tilavet.takip.recite.DownloadUi
 import com.tilavet.takip.recite.PlaybackService
 import com.tilavet.takip.recite.ReciteController
+import com.tilavet.takip.recite.ReciteDisplay
 import com.tilavet.takip.recite.ReciteDownloadService
+import com.tilavet.takip.recite.ReciteGap
 import com.tilavet.takip.recite.ReciteGlasses
 import com.tilavet.takip.recite.ReciteItem
 import com.tilavet.takip.recite.RecitePlan
@@ -207,6 +209,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var glasses: GlassesBridge? = null
     private var glassesLinkJob: Job? = null
+    /** Ayet arasi bekleme ayari kaydirilirken calma listesi her adimda yeniden kurulmasin (bkz. applyReciteGap). */
+    private var reciteGapJob: Job? = null
     private val glassesFileCache = HashMap<String, ByteArray>()
     private val glassesMutex = Mutex()
 
@@ -259,6 +263,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 applyGlasses(s.glassesEnabled)
                 applyMeal(s.mealId)
                 recite.setReciter(Reciters.byId(s.reciteReciter), restart = false)
+                applyReciteGap(ReciteGap.ms(s.reciteGapTenths))
             }
         }
 
@@ -1063,6 +1068,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setGlassesMealLabelGrow(value: Boolean) { viewModelScope.launch { settingsRepo.setGlassesMealLabelGrow(value) } }
     fun setGlassesHeaderAutoHide(value: Boolean) { viewModelScope.launch { settingsRepo.setGlassesHeaderAutoHide(value) } }
     fun setTextHoldTenths(value: Int) { viewModelScope.launch { settingsRepo.setTextHoldTenths(value) } }
+    fun setReciteGapTenths(value: Int) { viewModelScope.launch { settingsRepo.setReciteGapTenths(value) } }
     fun setReportNamazCount(value: Int) { viewModelScope.launch { settingsRepo.setReportNamazCount(value) } }
     fun setAutoStopAfterNamaz(value: Boolean) { viewModelScope.launch { settingsRepo.setAutoStopAfterNamaz(value) } }
     fun setAdvancedTestMode(value: Boolean) { viewModelScope.launch { settingsRepo.setAdvancedTestMode(value) } }
@@ -1241,6 +1247,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         recite.togglePlay()
     }
 
+    /**
+     * Ayet arasi bekleme ayari → oynatici. Calma listesi yoksa hemen; varsa kaydirici durunca (400 ms) — her adimda
+     * siradaki ayetler yeniden eklenmesin.
+     */
+    private fun applyReciteGap(ms: Long) {
+        reciteGapJob?.cancel()
+        if (ms == recite.gapMs) return
+        if (!_state.value.recite.active) {
+            recite.setGap(ms)
+            return
+        }
+        reciteGapJob = viewModelScope.launch {
+            delay(400)
+            recite.setGap(ms)
+        }
+    }
+
     fun reciteStop() = recite.stop()
     fun reciteNext() = recite.next()
     fun recitePrevious() = recite.previous()
@@ -1316,7 +1339,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             arabic = arabic,
             display = display,
             playing = r.playing,
-            progress = if (r.active) ReciteGlasses.progress(r.positionMs, r.durationMs) else 0.0,
+            // meal gorunuyorsa bekleme sayfalara paylasilir (her meal sayfasi esit sure); sadece Arapca: sesle birlikte
+            progress = if (r.active) {
+                ReciteGlasses.progress(r.positionMs, r.durationMs, r.gapMs, spreadGap = ReciteDisplay.showMeal(display))
+            } else 0.0,
         )
     }
 

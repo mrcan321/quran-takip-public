@@ -242,6 +242,7 @@ private fun AppRoot(viewModel: MainViewModel, landscape: Boolean, onRotate: () -
                 onIdleOpacity = { viewModel.setIdleOpacity(it) },
                 onSkippedAyahTenths = { viewModel.setSkippedAyahTenths(it) },
                 onTextHoldTenths = { viewModel.setTextHoldTenths(it) },
+                onReciteGapTenths = { viewModel.setReciteGapTenths(it) },
                 onReportNamazCount = { viewModel.setReportNamazCount(it) },
                 onAutoStopAfterNamaz = { viewModel.setAutoStopAfterNamaz(it) },
                 onAdvancedTestMode = { viewModel.setAdvancedTestMode(it) },

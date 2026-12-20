@@ -287,11 +287,24 @@ telefona geçmiyordu.
   `ReciteDownloadService` (`dataSync` ön plan): bildirimde ilerleme + İptal, uygulama arka plandayken sürer; `RecitationDownloader`
   paralel 4, `.part` + rename, var olanı atlar, 404 kalıcı. Yer: `Android/data/com.tilavet.takip/files/recitations/<kâri>/`
   (izin gerekmez, uygulama silinince gider). Menüde "Telefonda N dosya · X MB".
+- **Ayet arası bekleme (APK #164+, Ayarlar → KUR'AN DİNLEME: AYET ARASI BEKLEME, 0-10 sn, 0.1 adım, varsayılan KAPALI;
+  `reciteGapTenths`):** kullanıcı (20.12): "her ayet arası örneğin 1 sn beklesin, meale yetişemeyen okumasını yetiştirsin".
+  Serviste her ayetin sesinin arkasına sessizlik (`GapMediaSourceFactory`: `ConcatenatingMediaSource2` = MP3 (yer tutucu süre
+  10 sn ZORUNLU — ProgressiveMediaSource'ta yoksa checkState çöker) + `SilenceMediaSource`; tek pencere, öğe / mediaId aynı →
+  bekleme boyunca ekranda ve gözlükte biten ayet kalır, ekran kapalıyken de çalışır). Bekleme her öğenin isteğinde
+  (`RequestMetadata` extras `ReciteGap.EXTRA_GAP_MS`); ayar değişince (kaydırıcı durunca, 400 ms) çalan ayetten sonraki öğeler
+  yeniden eklenir (`ReciteController.setGap`), çalan ayet kendi beklemesiyle biter. Sayfa: süre / sarma çubuğu sadece ses
+  (`ReciteUi.audioMs`), beklemede sağda "BEKLEME" (`inGap`).
+  **Gözlükte sayfalar:** ayrı sayfa bekleme süresi YOK — sayfa = ilerleme (`layout.pickPage`: `floor(progress · sayfa)`);
+  mikrofonda ilerleme = imamın ayetteki vurgulu kelimesi, dinlemede = çalma konumu / süre (1/20 adım) → sayfalar süreyi eşit
+  paylaşır; gözlükte dokunmatik kaydırma elle. Bekleme varken: meal görünüyorsa (MEAL / İKİSİ) ilerleme ses + bekleme üzerinden
+  (`ReciteGlasses.progress(..., spreadGap = true)` — her meal sayfası eşit okuma süresi, son sayfa beklemeden pay alır), sadece
+  ARAPÇA'da sesle (son sayfa beklemede kalır).
 - Ayarlar (DataStore): `reciteReciter` (varsayılan Alafasy_128kbps), `reciteDisplay` (İKİSİ), `reciteSurah` / `reciteAyah` (son
   dinlenen — sayfa açılınca oradan). Log: `[dinle] <kâri> Bakara 2:255 (32 oge)`, `[indir] basladi / bitti`.
-- Test: JVM `recite` (55 kontrol: kâriler, plan — 6236 ayet + 112 besmele yürüyüş, önceki/sonraki sure sınırları, dosya adları,
+- Test: JVM `recite` (62 kontrol, CI'da quran.bin ile 63: kâriler, plan — 6236 ayet + 112 besmele yürüyüş, önceki/sonraki sure sınırları, dosya adları,
   quran.bin ile ayet sayıları, G2 durumu / JSON, indirici yerel HTTP sunucusuyla: 404, geçici 500 yeniden deneme, atlama, iptal,
-  silme, ölü sunucu); node `layout.test.mjs` (arb / arbn seçimi, sayfalama, besmele etiketi); simülatör adımları `dinle_*`.
+  silme, ölü sunucu, ayet arası bekleme: süre / etiket / ses süresi / beklemede / ilerleme paylaşımı); node `layout.test.mjs` (arb / arbn seçimi, sayfalama, besmele etiketi); simülatör adımları `dinle_*`.
   `tools/kiraat_yokla.py` (derleme.yml `kiraat` işi): her kârinin 001001 / 002255 / 114006 dosyası EveryAyah'ta var mı (yerelden
   everyayah.com kapalı). Android kısmı (servisler, ekran) sadece CI derlemesinde; telefonda denenmeli.
 

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -56,6 +57,10 @@ class ReciteController(private val app: Application, private val scope: Coroutin
 
     /** Sure bitince sonraki sureye gec. */
     var continueNext: Boolean = true
+
+    /** Ayet arasi bekleme (ms, Ayarlar → AYET ARASI BEKLEME; bkz. ReciteGap): yeni eklenen her ogenin sonuna sessizlik. */
+    var gapMs: Long = 0L
+        private set
 
     /** Bildirim / kilit ekrani basligi ("Bakara 2:255", "Yâsîn · Besmele"). */
     var titleOf: (ReciteItem) -> String = { if (it.isBasmala) "${it.surah} · Besmele" else "${it.surah}:${it.ayah}" }
@@ -143,6 +148,24 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         reciter = r
         val st = _ui.value
         if (restart && st.active) playFrom(st.item, play = st.playing)
+    }
+
+    /**
+     * Ayet arasi bekleme degisti: calma listesi varsa calan ayetten SONRAKI ogeler yeni beklemeyle yeniden eklenir (calan
+     * ayet kesilmez — kendi beklemesiyle biter); yoksa sadece sonraki calma listesi icin.
+     */
+    fun setGap(ms: Long) {
+        val v = ms.coerceAtLeast(0L)
+        if (v == gapMs) return
+        gapMs = v
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+        val from = c.currentMediaItemIndex + 1
+        if (from >= c.mediaItemCount) return
+        val rest = (from until c.mediaItemCount).mapNotNull { ReciteItem.fromMediaId(c.getMediaItemAt(it).mediaId) }
+        c.removeMediaItems(from, c.mediaItemCount)
+        c.addMediaItems(rest.map { mediaItem(it) })
+        SessionLog.d(TAG, "[dinle] ayet arasi bekleme ${v} ms (${rest.size} oge yeniden eklendi)")
     }
 
     /** Ayet sec: calma listesi varsa (caliyor / duraklatildi) o ayete gecilir, yoksa sadece secilir (oynat ile baslar). */
@@ -245,7 +268,11 @@ class ReciteController(private val app: Application, private val scope: Coroutin
             _ui.update {
                 it.copy(active = true, item = items.first(), positionMs = 0, durationMs = 0, error = null)
             }
-            SessionLog.d(TAG, "[dinle] ${reciter.id} ${titleOf(items.first())} (${items.size} oge)${if (play) "" else " duraklatildi"}")
+            SessionLog.d(
+                TAG,
+                "[dinle] ${reciter.id} ${titleOf(items.first())} (${items.size} oge)" +
+                    (if (gapMs > 0) " bekleme ${gapMs} ms" else "") + (if (play) "" else " duraklatildi"),
+            )
             sync()
         }
     }
@@ -267,7 +294,13 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         return MediaItem.Builder()
             .setMediaId(item.mediaId)
             .setUri(uri)
-            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+            // adres + ayet arasi bekleme servise istekle gider (bkz. PlaybackService.onAddMediaItems, GapMediaSourceFactory)
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder()
+                    .setMediaUri(uri)
+                    .setExtras(Bundle().apply { putLong(ReciteGap.EXTRA_GAP_MS, gapMs) })
+                    .build()
+            )
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(titleOf(item))
@@ -288,6 +321,8 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         val buffering = c.playbackState == Player.STATE_BUFFERING && c.playWhenReady
         val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val local = current?.requestMetadata?.mediaUri?.scheme == "file"
+        // calan ogenin kendi beklemesi (ayar degisince calan oge eski beklemeyle biter); istekte yoksa ayardaki
+        val gap = current?.requestMetadata?.extras?.getLong(ReciteGap.EXTRA_GAP_MS, -1L)?.takeIf { it >= 0 } ?: gapMs
         _ui.update { st ->
             st.copy(
                 active = active,
@@ -297,6 +332,7 @@ class ReciteController(private val app: Application, private val scope: Coroutin
                 positionMs = if (active) c.currentPosition.coerceAtLeast(0L) else st.positionMs,
                 durationMs = if (active) dur else st.durationMs,
                 fromLocal = active && local,
+                gapMs = if (active) gap else gapMs,
                 error = if (playing) null else st.error,
             )
         }

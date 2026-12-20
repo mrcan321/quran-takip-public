@@ -2,9 +2,11 @@ import com.sun.net.httpserver.HttpServer
 import com.tilavet.takip.aligner.QuranIndex
 import com.tilavet.takip.glasses.GlassesState
 import com.tilavet.takip.recite.ReciteDisplay
+import com.tilavet.takip.recite.ReciteGap
 import com.tilavet.takip.recite.ReciteGlasses
 import com.tilavet.takip.recite.ReciteItem
 import com.tilavet.takip.recite.RecitePlan
+import com.tilavet.takip.recite.ReciteUi
 import com.tilavet.takip.recite.RecitationDownloader
 import com.tilavet.takip.recite.Reciters
 import org.json.JSONObject
@@ -126,6 +128,25 @@ fun reciteTests(assets: File?): Int {
     ok("JSON varsayilan arabicOnly false", !JSONObject(GlassesState().toJson(1)).getBoolean("arabicOnly"))
     ok("ilerleme 1/20 adim", ReciteGlasses.progress(3300, 10_000) == 0.35 && ReciteGlasses.progress(0, 0) == 0.0 &&
         ReciteGlasses.progress(20_000, 10_000) == 1.0)
+
+    // ayet arasi bekleme (ReciteGap): oge = ses + bekleme
+    ok("bekleme ms", ReciteGap.ms(0) == 0L && ReciteGap.ms(10) == 1000L && ReciteGap.ms(15) == 1500L &&
+        ReciteGap.ms(-3) == 0L && ReciteGap.ms(250) == 10_000L)
+    ok("bekleme etiketi", ReciteGap.label(0) == "KAPALI" && ReciteGap.label(10) == "1,0 sn" && ReciteGap.label(5) == "0,5 sn" &&
+        ReciteGap.label(100) == "10,0 sn" && ReciteGap.label(500) == "10,0 sn") { ReciteGap.label(10) }
+    ok("ses suresi", ReciteGap.audioMs(11_000, 1000) == 10_000L && ReciteGap.audioMs(11_000, 0) == 11_000L &&
+        ReciteGap.audioMs(0, 1000) == 0L && ReciteGap.audioMs(800, 1000) == 800L)
+    ok("beklemede", ReciteGap.inGap(10_000, 11_000, 1000) && ReciteGap.inGap(10_900, 11_000, 1000) &&
+        !ReciteGap.inGap(9_999, 11_000, 1000) && !ReciteGap.inGap(10_500, 11_000, 0) && !ReciteGap.inGap(0, 0, 1000))
+    ok("ReciteUi bekleme", ReciteUi(active = true, positionMs = 10_200, durationMs = 11_000, gapMs = 1000).let {
+        it.inGap && it.audioMs == 10_000L } && !ReciteUi(active = false, positionMs = 10_200, durationMs = 11_000, gapMs = 1000).inGap)
+    // sadece Arapca: sayfalar sesle (bekleme sonda, son sayfa kalir); meal: bekleme sayfalara paylasilir
+    ok("ilerleme bekleme sesle", ReciteGlasses.progress(5_000, 11_000, 1000) == 0.5 &&
+        ReciteGlasses.progress(10_600, 11_000, 1000) == 1.0) { "${ReciteGlasses.progress(5_000, 11_000, 1000)}" }
+    ok("ilerleme bekleme paylasilir", ReciteGlasses.progress(5_500, 11_000, 1000, spreadGap = true) == 0.5 &&
+        ReciteGlasses.progress(10_000, 11_000, 1000, spreadGap = true) == 0.9 &&
+        ReciteGlasses.progress(11_000, 11_000, 1000, spreadGap = true) == 1.0) {
+        "${ReciteGlasses.progress(10_000, 11_000, 1000, spreadGap = true)}" }
     ok("gorunum varsayilani", ReciteDisplay.of(null) == ReciteDisplay.BOTH && ReciteDisplay.of("xx") == ReciteDisplay.BOTH &&
         ReciteDisplay.of("ar") == ReciteDisplay.ARABIC)
     val besmele = ReciteGlasses.state(base, ReciteItem(36, 0), "Yâsîn", 83, "Rahman ve Rahim olan Allah'ın adıyla",

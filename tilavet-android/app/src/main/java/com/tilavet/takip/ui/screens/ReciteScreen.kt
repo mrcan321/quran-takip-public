@@ -614,9 +614,10 @@ private fun PlayerBar(
         .background(palette.bgElev, barShape)
         .border(1.dp, palette.border, barShape)
 
-    // Sarma cubugu: surukleme bitince sarar (surerken konum titremesin)
+    // Sarma cubugu: surukleme bitince sarar (surerken konum titremesin). Sure = ayetin sesi (ayet arasi bekleme haric —
+    // beklemede cubuk sonda durur, sagda "BEKLEME")
     var dragMs by remember { mutableStateOf<Float?>(null) }
-    val dur = r.durationMs.coerceAtLeast(0L)
+    val dur = r.audioMs.coerceAtLeast(0L)
     val pos = (dragMs?.toLong() ?: r.positionMs).coerceIn(0L, if (dur > 0) dur else 0L)
 
     Column(
@@ -639,6 +640,7 @@ private fun PlayerBar(
             )
             val source = when {
                 r.buffering -> "YÜKLENİYOR…"
+                r.inGap -> "BEKLEME"
                 r.active && r.fromLocal -> "TELEFONDA"
                 r.active -> "İNTERNET"
                 else -> ""

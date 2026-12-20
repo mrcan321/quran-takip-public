@@ -45,7 +45,41 @@ data class ReciteUi(
     val fromLocal: Boolean = false,
     /** Son hata ("İnternet yok — bu ayet indirilmemiş" gibi); null = yok. */
     val error: String? = null,
-)
+    /** Calan ogenin sonundaki ayet arasi bekleme (ms; [durationMs]'e dahil — bkz. ReciteGap). */
+    val gapMs: Long = 0,
+) {
+    /** Ayetin sesinin suresi (bekleme haric). */
+    val audioMs: Long get() = ReciteGap.audioMs(durationMs, gapMs)
+
+    /** Ses bitti, ayet arasi beklemede (ekranda / gozlukte biten ayet kalir). */
+    val inGap: Boolean get() = active && ReciteGap.inGap(positionMs, durationMs, gapMs)
+}
+
+/**
+ * Ayet arasi bekleme (Ayarlar → KUR'AN DİNLEME: AYET ARASI BEKLEME, 0-10 sn, 0.1 adim). Kullanici (20.12): "her ayet arasi
+ * ornegin 1 saniye beklesin, meale yetisemiyorsa duraklamalar sayesinde okumasini yetistirsin". Oynatici serviste her ayetin
+ * sesinin arkasina sessizlik eklenir (PlaybackService → GapMediaSourceFactory; ayni oge — ayet / mediaId degismez, bekleme
+ * boyunca ekranda ve gozlukte biten ayet kalir, ekran kapaliyken de calisir). Bekleme her ogenin istegine yazilir
+ * (RequestMetadata extras [EXTRA_GAP_MS]); ayar degisince siradaki ogeler yeni beklemeyle yeniden eklenir.
+ */
+object ReciteGap {
+    const val EXTRA_GAP_MS = "tilavet.recite.gap_ms"
+    const val MAX_TENTHS = 100
+
+    fun ms(tenths: Int): Long = tenths.coerceIn(0, MAX_TENTHS) * 100L
+
+    /** Ayarlardaki deger: "KAPALI" / "1,5 sn". */
+    fun label(tenths: Int): String {
+        val t = tenths.coerceIn(0, MAX_TENTHS)
+        return if (t == 0) "KAPALI" else "${t / 10},${t % 10} sn"
+    }
+
+    /** Oynaticinin ogesi = ses + bekleme: sesin suresi (sure henuz bilinmiyorsa / beklemeden kisaysa oldugu gibi). */
+    fun audioMs(durationMs: Long, gapMs: Long): Long = if (gapMs > 0 && durationMs > gapMs) durationMs - gapMs else durationMs
+
+    fun inGap(positionMs: Long, durationMs: Long, gapMs: Long): Boolean =
+        gapMs > 0 && durationMs > gapMs && positionMs >= durationMs - gapMs
+}
 
 /** Kiraat indirme durumu (ReciteDownloadService). */
 data class DownloadUi(
@@ -62,10 +96,16 @@ data class DownloadUi(
 )
 
 object ReciteGlasses {
-    /** Gozlukteki ilerleme (uzun mealde / Arapcada sayfa secimi): 1/20 adimla — her 250 ms'de yeni durum gitmesin. */
-    fun progress(positionMs: Long, durationMs: Long): Double {
-        if (durationMs <= 0 || positionMs <= 0) return 0.0
-        val p = (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0)
+    /**
+     * Gozlukteki ilerleme (uzun mealde / Arapcada sayfa secimi): 1/20 adimla — her 250 ms'de yeni durum gitmesin.
+     * [durationMs] oynaticinin ogesi (ses + [gapMs] bekleme). [spreadGap] (meal gorunuyor): bekleme sayfalara paylasilir —
+     * ilerleme ses + bekleme uzerinden, her meal sayfasi esit okuma suresi alir; Arapca tek basina: sesle birlikte (son sayfa
+     * beklemede kalir).
+     */
+    fun progress(positionMs: Long, durationMs: Long, gapMs: Long = 0, spreadGap: Boolean = false): Double {
+        val total = if (spreadGap) durationMs else ReciteGap.audioMs(durationMs, gapMs)
+        if (total <= 0 || positionMs <= 0) return 0.0
+        val p = (positionMs.toDouble() / total).coerceIn(0.0, 1.0)
         return (p * 20).roundToInt() / 20.0
     }
 

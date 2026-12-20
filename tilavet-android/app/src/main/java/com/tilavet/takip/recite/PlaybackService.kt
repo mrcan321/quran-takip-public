@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -53,6 +54,8 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             // ekran kapaliyken internetten calarken Wi-Fi / islemci uyumasin
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // ayet arasi bekleme: ogenin istegindeki kadar sessizlik ayetin sonuna (bkz. ReciteGap)
+            .setMediaSourceFactory(GapMediaSourceFactory(DefaultMediaSourceFactory(this)))
             .build()
         val open = PendingIntent.getActivity(
             this, 0,
