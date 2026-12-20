@@ -42,6 +42,7 @@ import com.tilavet.takip.report.ReportHtml
 import com.tilavet.takip.data.AppSettings
 import com.tilavet.takip.data.MealCatalog
 import com.tilavet.takip.data.TextMode
+import com.tilavet.takip.glasses.GlassesPaging
 import com.tilavet.takip.glasses.GlassesState
 import com.tilavet.takip.ui.theme.AppTheme
 import com.tilavet.takip.ui.theme.LocalAppPalette
@@ -89,6 +90,7 @@ fun SettingsSheet(
     onGlassesFontWeight: (Int) -> Unit = {},
     onGlassesOnePage: (Boolean) -> Unit = {},
     onGlassesOnePageMinPx: (Int) -> Unit = {},
+    onGlassesPageTenths: (Int) -> Unit = {},
     onGlassesHideBlankHeader: (Boolean) -> Unit = {},
     onGlassesHideStatus: (Boolean) -> Unit = {},
     onGlassesMealLabel: (String) -> Unit = {},
@@ -488,6 +490,22 @@ fun SettingsSheet(
                                 )
                             }
                         }
+                    }
+                    // === Sureyle sayfalama: uzun ayetin her sayfasi gozlukte bu kadar (bkz. glasses/GlassesPaging) ===
+                    SettingGroup(
+                        label = "G2 SAYFALAMA: SAYFA SÜRESİ",
+                        trailing = GlassesPaging.label(settings.glassesPageTenths),
+                        hint = "Gözlükte ayet tek ekrana sığmayıp sayfalara bölünürse (uzun meal / Arapça, üst bilgide 1/3 gibi) her " +
+                            "sayfa bu kadar ekranda kalır, sonra sonraki sayfa gelir; son sayfa ayet değişene kadar kalır. Namazda " +
+                            "imam sonraki ayete geçerse yeni ayet hemen gelir. Kur'an dinlerken sayfalar bitmeden sonraki ayete " +
+                            "geçilmez (ses bekler). KAPALI: sayfalar imamın / sesin ayetteki ilerlemesiyle değişir.",
+                    ) {
+                        AppSlider(
+                            value = settings.glassesPageTenths.toFloat(),
+                            onValueChange = { onGlassesPageTenths(it.roundToInt()) },
+                            valueRange = 0f..GlassesPaging.MAX_TENTHS.toFloat(),
+                            steps = GlassesPaging.MAX_TENTHS - 1,     // 0.1 sn adimlar
+                        )
                     }
                     SettingGroup(
                         label = "G2 ÜST BİLGİ (AYET OKUNURKEN)",

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.tilavet.takip.audio.TextHold
+import com.tilavet.takip.glasses.GlassesPaging
 import com.tilavet.takip.glasses.GlassesState
 import com.tilavet.takip.recite.RecitePlan
 import com.tilavet.takip.recite.ReciteDisplay
@@ -67,6 +68,9 @@ data class AppSettings(
     val glassesOnePage: Boolean = false,
     // Tek ekranda en kucuk punto (px, 12-40): bunda da sigmayan meal sayfalanir
     val glassesOnePageMinPx: Int = GlassesState.DEFAULT_ONE_PAGE_PX,
+    // Ayarlar → G2 SAYFALAMA: SAYFA SÜRESİ — uzun ayet sayfalaninca her sayfa bu kadar gozlukte (0.1 sn birimi, 0-100 = 0-10 sn;
+    // 0 = kapali: sayfa imamin / sesin ilerlemesiyle). Namazda ve Kur'an dinlerken (bkz. glasses/GlassesPaging)
+    val glassesPageTenths: Int = 0,
     // Ses kesilince (bos gozluk ekrani) ustteki rekat / durus satirini da gizle (GlassesState.blankHeader = !bu);
     // varsayilan gizli (kullanici: "ekran bos kaldiginda ust bilgi durmasin")
     val glassesHideBlankHeader: Boolean = true,
@@ -133,6 +137,7 @@ class SettingsRepository(private val context: Context) {
         val GLASSES_HIDE_RAKAT = booleanPreferencesKey("glasses_hide_rakat")
         val GLASSES_ONE_PAGE = booleanPreferencesKey("glasses_one_page")
         val GLASSES_ONE_PAGE_MIN_PX = intPreferencesKey("glasses_one_page_min_px")
+        val GLASSES_PAGE_TENTHS = intPreferencesKey("glasses_page_tenths")
         val GLASSES_HIDE_BLANK_HEADER = booleanPreferencesKey("glasses_hide_blank_header")
         val GLASSES_HIDE_STATUS = booleanPreferencesKey("glasses_hide_status")
         val GLASSES_MEAL_LABEL = stringPreferencesKey("glasses_meal_label")
@@ -179,6 +184,7 @@ class SettingsRepository(private val context: Context) {
             glassesHideRakat = prefs[Keys.GLASSES_HIDE_RAKAT] ?: false,
             glassesOnePage = prefs[Keys.GLASSES_ONE_PAGE] ?: false,
             glassesOnePageMinPx = prefs[Keys.GLASSES_ONE_PAGE_MIN_PX] ?: GlassesState.DEFAULT_ONE_PAGE_PX,
+            glassesPageTenths = (prefs[Keys.GLASSES_PAGE_TENTHS] ?: 0).coerceIn(0, GlassesPaging.MAX_TENTHS),
             glassesHideBlankHeader = prefs[Keys.GLASSES_HIDE_BLANK_HEADER] ?: true,
             glassesHideStatus = prefs[Keys.GLASSES_HIDE_STATUS] ?: false,
             glassesMealLabel = prefs[Keys.GLASSES_MEAL_LABEL]?.takeIf { it in GlassesState.MEAL_LABELS }
@@ -282,6 +288,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setGlassesOnePage(value: Boolean) {
         context.dataStore.edit { it[Keys.GLASSES_ONE_PAGE] = value }
+    }
+
+    suspend fun setGlassesPageTenths(value: Int) {
+        context.dataStore.edit { it[Keys.GLASSES_PAGE_TENTHS] = value.coerceIn(0, GlassesPaging.MAX_TENTHS) }
     }
 
     suspend fun setGlassesOnePageMinPx(value: Int) {

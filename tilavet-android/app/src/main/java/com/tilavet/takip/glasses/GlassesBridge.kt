@@ -103,6 +103,15 @@ class GlassesBridge(
         private set
     @Volatile var lastDrawnMs = 0L
         private set
+    /**
+     * Eklentinin olctugu sayfa sayilari (/state `sayfa=sure:ayet:N`, ekran her cizilince): sureyle sayfalama (GlassesPaging)
+     * son sayfada durur, Kur'an dinlerken sayfalar bitmeden sonraki ayete gecilmez. Son birkac ayet tutulur.
+     */
+    private val pages = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** [key] ("sure:ayet", besmele "sure:0") icin eklentinin bildirdigi sayfa sayisi; 0 = bilinmiyor. */
+    fun pagesOf(key: String): Int = pages[key] ?: 0
+
     // Her yeni (yontem, kaynak) bir kez log'a yazilir — .ehpk'nin hangi kaynaktan calistigi buradan gorulur
     private val seenKinds = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -234,6 +243,7 @@ class GlassesBridge(
                 val head = method == "HEAD"
                 if (path == "/state") {
                     query["ekran"]?.let { noteScreen(it) }
+                    query["sayfa"]?.let { notePages(it) }
                     clientVersion = query["surum"]?.toIntOrNull() ?: 0
                     query["kod"]?.let { noteCode(it) }
                     query["paket"]?.let { notePackage(it) }
@@ -271,6 +281,13 @@ class GlassesBridge(
         if (!SCREEN_DESC.matches(code) || code == clientCode) return
         clientCode = code
         log("eklenti kodu: $code")
+    }
+
+    private fun notePages(v: String) {
+        val (key, n) = GlassesPaging.parseReport(v) ?: return
+        val old = pages.put(key, n)
+        if (pages.size > 32) pages.keys.filter { it != key }.take(pages.size - 16).forEach { pages.remove(it) }
+        if (n > 1 && old != n) log("eklenti sayfa: $key $n sayfa")
     }
 
     /** Eklentinin gozluge ekran aktarimi ("4x820" = 4 karo 820 ms) — her ekran degisiminde bir satir (tani). */

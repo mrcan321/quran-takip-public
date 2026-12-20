@@ -140,6 +140,14 @@ fun reciteTests(assets: File?): Int {
         !ReciteGap.inGap(9_999, 11_000, 1000) && !ReciteGap.inGap(10_500, 11_000, 0) && !ReciteGap.inGap(0, 0, 1000))
     ok("ReciteUi bekleme", ReciteUi(active = true, positionMs = 10_200, durationMs = 11_000, gapMs = 1000).let {
         it.inGap && it.audioMs == 10_000L } && !ReciteUi(active = false, positionMs = 10_200, durationMs = 11_000, gapMs = 1000).inGap)
+    // sayfa beklemesi ogesi (G2 sayfalari bitmeden sonraki ayete gecilmesin)
+    ok("bekleme ogesi kimligi", ReciteItem(2, 255).holdMediaId == "2:255#sayfa" && ReciteItem.isHoldId("2:255#sayfa") &&
+        !ReciteItem.isHoldId("2:255") && !ReciteItem.isHoldId(null) && ReciteItem.fromMediaId("2:255#sayfa") == null &&
+        ReciteItem.fromAnyMediaId("2:255#sayfa") == ReciteItem(2, 255) && ReciteItem.fromAnyMediaId("36:0#sayfa") == ReciteItem(36, 0) &&
+        ReciteItem.fromAnyMediaId("2:255") == ReciteItem(2, 255) && ReciteItem.fromAnyMediaId("x#sayfa") == null)
+    ok("sayfa saati (calma)", ReciteUi(active = true, positionMs = 3000, durationMs = 7000).pageElapsedMs == 3000L &&
+        ReciteUi(active = true, positionMs = 7000, durationMs = 7000, holding = true, holdPosMs = 2500).let {
+            it.pageElapsedMs == 9500L && it.inGap })
     // sadece Arapca: sayfalar sesle (bekleme sonda, son sayfa kalir); meal: bekleme sayfalara paylasilir
     ok("ilerleme bekleme sesle", ReciteGlasses.progress(5_000, 11_000, 1000) == 0.5 &&
         ReciteGlasses.progress(10_600, 11_000, 1000) == 1.0) { "${ReciteGlasses.progress(5_000, 11_000, 1000)}" }

@@ -29,6 +29,8 @@ import com.tilavet.takip.data.MealLoader
 import com.tilavet.takip.data.MushafData
 import com.tilavet.takip.data.SettingsRepository
 import com.tilavet.takip.glasses.GlassesBridge
+import com.tilavet.takip.glasses.GlassesPaging
+import com.tilavet.takip.glasses.PageClock
 import com.tilavet.takip.glasses.GlassesState
 import com.tilavet.takip.recite.DownloadUi
 import com.tilavet.takip.recite.PlaybackService
@@ -152,12 +154,22 @@ data class UiState(
     /** Secili kariden telefonda olan dosya sayisi / boyutu (indirme menusu; -1 = henuz bakilmadi). */
     val reciteLocalFiles: Int = -1,
     val reciteLocalBytes: Long = 0,
+    /**
+     * Gozlukte sureyle sayfalama (Ayarlar → G2 SAYFALAMA: SAYFA SÜRESİ): sayfa saatinin ayeti ("sure:ayet") ve gosterilecek
+     * sayfa — MainViewModel.tickGlassesPage her 200 ms'de; ayar kapaliyken "" (sayfa ilerlemeyle).
+     */
+    val glassesPageKey: String = "",
+    val glassesPage: Int = 0,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val TAG = "MainViewModel"
+        /** Gozlukte sureyle sayfalama saatinin turu (sayfa en fazla bu kadar gec degisir). */
+        private const val PAGE_TICK_MS = 200L
+        /** Sayfa sayisi bilinmezken sayfa numarasi buyumesin (eklenti zaten son sayfada durur). */
+        private const val MAX_TIMED_PAGE = 99
         private const val QURAN_BIN = "quran.bin"
         /** Eklentinin buyuk yazi fontlari kopruden /g2font-<id>.ttf (layout.js BIG_FONTS). */
         private const val G2_FONT_PREFIX = "g2font-"
@@ -209,6 +221,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var glasses: GlassesBridge? = null
     private var glassesLinkJob: Job? = null
+    /** Namazda gozlukteki ayetin ne zamandir gorundugu (sureyle sayfalama; dinlemede calma konumu kullanilir). */
+    private val pageClock = PageClock()
     /** Ayet arasi bekleme ayari kaydirilirken calma listesi her adimda yeniden kurulmasin (bkz. applyReciteGap). */
     private var reciteGapJob: Job? = null
     private val glassesFileCache = HashMap<String, ByteArray>()
@@ -289,6 +303,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (PlaybackService.running) {
             reciteRestored = true
             recite.setOpen(true)
+        }
+
+        // Gozlukte sureyle sayfalama: sayfa saati (ayar kapaliyken bir sey yapmaz)
+        viewModelScope.launch {
+            while (true) {
+                tickGlassesPage()
+                delay(PAGE_TICK_MS)
+            }
         }
 
         // Gozluk: ekran durumu → GlassesState (ses seviyesi gibi alakasiz degisiklikler ayni durumu uretir, gitmez)
@@ -1061,6 +1083,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setGlassesFont(id: String) { viewModelScope.launch { settingsRepo.setGlassesFont(id) } }
     fun setGlassesFontWeight(weight: Int) { viewModelScope.launch { settingsRepo.setGlassesFontWeight(weight) } }
     fun setGlassesOnePage(value: Boolean) { viewModelScope.launch { settingsRepo.setGlassesOnePage(value) } }
+    fun setGlassesPageTenths(value: Int) { viewModelScope.launch { settingsRepo.setGlassesPageTenths(value) } }
     fun setGlassesOnePageMinPx(value: Int) { viewModelScope.launch { settingsRepo.setGlassesOnePageMinPx(value) } }
     fun setGlassesHideBlankHeader(value: Boolean) { viewModelScope.launch { settingsRepo.setGlassesHideBlankHeader(value) } }
     fun setGlassesHideStatus(value: Boolean) { viewModelScope.launch { settingsRepo.setGlassesHideStatus(value) } }
@@ -1475,7 +1498,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Ekran durumu → gozluk durumu: okunan ayet (adimlanan ara ayet dahil), meal, rekat, zikir / ezan karti. */
-    private fun glassesStateOf(s: UiState): GlassesState {
+    /**
+     * Sureyle sayfalama (Ayarlar → G2 SAYFALAMA: SAYFA SÜRESİ, bkz. GlassesPaging): gozlukteki ayetin sayfasi gecen sureye
+     * gore. Namazda: ayet gozlukte gorundugunden beri (PageClock; imam sonraki ayete gecince sifirdan). Kur'an dinlerken: calma
+     * konumu (duraklatinca durur) ve sayfalar bitmeden sonraki ayete gecilmez — calan ayetin arkasina sessizlik
+     * (ReciteController.ensureHold). Sayfa sayisini eklenti bildirir (GlassesBridge.pagesOf); bilinmiyorsa sayfa yine ilerler,
+     * eklenti son sayfada durur.
+     */
+    private fun tickGlassesPage() {
+        val s = _state.value
+        val pageMs = GlassesPaging.ms(s.settings.glassesPageTenths)
+        val b = glasses
+        val reciteMode = !s.isListening && (s.recite.open || s.recite.active)
+        val linked = b != null && s.settings.glassesEnabled && b.clientConnected()
+        if (pageMs <= 0 || !linked) {
+            if (s.glassesPageKey.isNotEmpty()) _state.update { it.copy(glassesPageKey = "", glassesPage = 0) }
+            pageClock.elapsed("", 0L)
+            // ayar kapandi / gozluk yok: bekleyen sayfa beklemesi kaldirilir
+            if (reciteMode && s.recite.active && !s.recite.holding) recite.ensureHold(s.recite.item, 0L)
+            return
+        }
+        val key: String
+        val elapsed: Long
+        if (reciteMode) {
+            val r = s.recite
+            key = "${r.item.surah}:${r.item.ayah}"
+            elapsed = if (r.active) r.pageElapsedMs else 0L
+            pageClock.elapsed("", 0L)
+        } else {
+            val m = s.mushaf
+            val a = s.currentAyah
+            val shown = s.isListening && m != null && a != null && !s.textHidden && !s.micSilenced &&
+                s.ezan == null && s.zikir == null
+            key = if (shown) "${m!!.surahOf(a!!)}:${m.ayahNumber(a)}" else ""
+            elapsed = pageClock.elapsed(key, System.currentTimeMillis())
+        }
+        val pages = if (key.isEmpty()) 0 else b!!.pagesOf(key)
+        val idx = GlassesPaging.index(elapsed, pageMs, pages).coerceAtMost(MAX_TIMED_PAGE)
+        if (key != s.glassesPageKey || idx != s.glassesPage) _state.update { it.copy(glassesPageKey = key, glassesPage = idx) }
+        // Kur'an dinlerken: sayfalar bitmeden sonraki ayete gecilmesin
+        if (reciteMode && s.recite.active && !s.recite.holding) {
+            recite.ensureHold(s.recite.item, GlassesPaging.holdMs(pageMs, pages, s.recite.durationMs))
+        }
+    }
+
+    /** Gozluk durumuna sureyle sayfayi yaz (ayar kapali / ayet yok / not karti: -1 — sayfa ilerlemeyle). */
+    private fun withTimedPage(s: UiState, g: GlassesState): GlassesState {
+        if (s.settings.glassesPageTenths <= 0 || g.surah == 0 || g.blank || g.noteTitle.isNotEmpty()) return g
+        val key = "${g.surah}:${g.ayah}"
+        // sayfa saati bu ayete henuz gecmediyse (en fazla 200 ms) ilk sayfa
+        return g.copy(pageIndex = if (s.glassesPageKey == key) s.glassesPage else 0)
+    }
+
+    private fun glassesStateOf(s: UiState): GlassesState = withTimedPage(s, glassesStateBase(s))
+
+    private fun glassesStateBase(s: UiState): GlassesState {
         val ezan = s.ezan
         val zikir = s.zikir
         val (noteTitle, noteReading, noteTurkish) = when {

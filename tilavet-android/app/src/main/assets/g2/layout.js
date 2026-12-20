@@ -548,10 +548,14 @@ export function ayahKey(st) {
   return st && st.surah ? st.surah + ':' + st.ayah : '';
 }
 
-/** Sayfa: imamin ilerlemesine gore; kullanici kaydirdiysa (manual) o sayfa, ilerleme yeni sayfaya gecene kadar. */
-function pickPage(st, pages, manual) {
+/**
+ * Sayfa: imamin ilerlemesine gore (st.progress); Ayarlar → G2 SAYFALAMA: SAYFA SÜRESİ aciksa uygulamanin sureyle sectigi sayfa
+ * (st.pageIndex >= 0, son sayfada durur — GlassesPaging). Kullanici kaydirdiysa (manual) o sayfa, otomatik sayfa degisene kadar.
+ */
+export function pickPage(st, pages, manual) {
+  const timed = Number.isInteger(st.pageIndex) && st.pageIndex >= 0;
   const progress = Math.min(1, Math.max(0, Number(st.progress) || 0));
-  const auto = Math.min(pages - 1, Math.floor(progress * pages));
+  const auto = Math.min(pages - 1, timed ? st.pageIndex : Math.floor(progress * pages));
   const m = manual;
   const page = m && m.key === ayahKey(st) && m.base === auto ? Math.min(pages - 1, Math.max(0, m.page)) : auto;
   return { page, auto };

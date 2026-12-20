@@ -968,3 +968,27 @@ test('buyuk yazi fontlari: tum meal karakterleri fontta', () => {
     meal_files: bins.length, dropped_chars: total, missing })}`);
   assert.equal(total, 0, 'fontta olmayan karakter: ' + JSON.stringify(missing));
 });
+
+test('sureyle sayfalama (pageIndex): ilerleme yerine uygulamanin sayfasi, son sayfada durur', () => {
+  const st = { ...ST, surah: 2, ayah: 282, surahName: 'Bakara', meal: LONG, progress: 0 };
+  const s0 = L.buildScreen(st, { connected: true });
+  assert.ok(s0.pages >= 3, 'uzun meal sayfali: ' + s0.pages);
+  // pageIndex yok / -1: eski davranis (ilerleme)
+  assert.equal(L.buildScreen({ ...st, pageIndex: -1, progress: 1 }, { connected: true }).page, s0.pages - 1);
+  // pageIndex: ilerlemeye bakilmaz
+  assert.equal(L.buildScreen({ ...st, pageIndex: 1, progress: 1 }, { connected: true }).page, 1);
+  assert.equal(L.buildScreen({ ...st, pageIndex: 0, progress: 0.9 }, { connected: true }).page, 0);
+  assert.equal(L.buildScreen({ ...st, pageIndex: 99 }, { connected: true }).page, s0.pages - 1);
+  // kaydirma: otomatik sayfa degisene kadar elle secilen sayfa
+  const manual = { key: '2:282', base: 1, page: 2 };
+  assert.equal(L.buildScreen({ ...st, pageIndex: 1 }, { connected: true, manual }).page, 2);
+  assert.equal(L.buildScreen({ ...st, pageIndex: 2 }, { connected: true, manual }).page, 2);
+  assert.equal(L.buildScreen({ ...st, pageIndex: 0 }, { connected: true, manual }).page, 0);
+  // Arapca + meal (normal duzen) ve tek sayfalik metin
+  const ar = L.buildScreen({ ...st, bigText: false, showArabic: true, arabic: 'بِسۡمِ ٱللَّهِ', pageIndex: 1 },
+    { connected: true, arabicLineCount: 2 });
+  assert.equal(ar.page, Math.min(1, ar.pages - 1));
+  assert.equal(L.buildScreen({ ...ST, pageIndex: 3 }, { connected: true }).page, 0);
+  assert.equal(L.pickPage({ pageIndex: 2 }, 5, null).page, 2);
+  assert.equal(L.pickPage({ pageIndex: 2.5, progress: 0.9 }, 5, null).page, 4);
+});

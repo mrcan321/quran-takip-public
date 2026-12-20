@@ -269,6 +269,7 @@ private fun AppRoot(viewModel: MainViewModel, landscape: Boolean, onRotate: () -
                 onGlassesFontWeight = { viewModel.setGlassesFontWeight(it) },
                 onGlassesOnePage = { viewModel.setGlassesOnePage(it) },
                 onGlassesOnePageMinPx = { viewModel.setGlassesOnePageMinPx(it) },
+                onGlassesPageTenths = { viewModel.setGlassesPageTenths(it) },
                 onGlassesHideBlankHeader = { viewModel.setGlassesHideBlankHeader(it) },
                 onGlassesHideStatus = { viewModel.setGlassesHideStatus(it) },
                 onGlassesMealLabel = { viewModel.setGlassesMealLabel(it) },

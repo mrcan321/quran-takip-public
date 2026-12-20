@@ -15,8 +15,20 @@ data class ReciteItem(val surah: Int, val ayah: Int) {
     /** MediaSession / MediaController arasinda oge kimligi: "sure:ayet" (besmele "sure:0"). */
     val mediaId: String get() = "$surah:$ayah"
 
+    /**
+     * Ayetten sonraki sayfa beklemesi ogesi (sessizlik; G2 SAYFALAMA: SAYFA SÜRESİ — sayfalar bitmeden sonraki ayete
+     * gecilmesin, bkz. ReciteController.ensureHold): "sure:ayet#sayfa".
+     */
+    val holdMediaId: String get() = mediaId + HOLD_SUFFIX
+
     companion object {
         const val BASMALA_FILE = "001001.mp3"
+        const val HOLD_SUFFIX = "#sayfa"
+
+        fun isHoldId(id: String?): Boolean = id != null && id.endsWith(HOLD_SUFFIX)
+
+        /** Ayet ya da onun sayfa beklemesi ogesi → ayet. */
+        fun fromAnyMediaId(id: String?): ReciteItem? = fromMediaId(if (isHoldId(id)) id!!.removeSuffix(HOLD_SUFFIX) else id)
 
         fun fileOf(surah: Int, ayah: Int): String = String.format(Locale.ROOT, "%03d%03d.mp3", surah, ayah)
 

@@ -37,6 +37,14 @@ class GapMediaSourceFactory(private val base: MediaSource.Factory) : MediaSource
     override fun getSupportedTypes(): IntArray = base.supportedTypes
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        // sayfa beklemesi ogesi: sadece sessizlik (adresi yuklenmez)
+        val holdMs = mediaItem.requestMetadata.extras?.getLong(ReciteGap.EXTRA_HOLD_MS, 0L) ?: 0L
+        if (holdMs > 0L) {
+            return ConcatenatingMediaSource2.Builder()
+                .setMediaItem(mediaItem)
+                .add(SilenceMediaSource(holdMs * 1000L), holdMs)
+                .build()
+        }
         val source = base.createMediaSource(mediaItem)
         val gapMs = mediaItem.requestMetadata.extras?.getLong(ReciteGap.EXTRA_GAP_MS, 0L) ?: 0L
         if (gapMs <= 0L) return source

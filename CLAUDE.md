@@ -302,6 +302,21 @@ telefona geçmiyordu.
   ARAPÇA'da sesle (son sayfa beklemede kalır).
   CI (commit 6d0c46d): Android derlemesi, test kapısı (g2 + glasses, recite 63/63, kötüleşen 0) ve G2 simülatörü yeşil; ses
   tanıma kararlarına dokunulmadı. Telefonda denenmedi (bekleme sesi, kaydırıcı değişince sıradaki ayetler).
+- **Sayfa süresi — sureyle sayfalama (APK #166+, Ayarlar → G2 GÖZLÜK: G2 SAYFALAMA: SAYFA SÜRESİ, 0-10 sn, 0.1 adım,
+  varsayılan KAPALI; `glassesPageTenths`):** kullanıcı (20.12): "paging olduğunda her sayfanın kaç saniye ekranda bekleyeceğini
+  ayarlardan set edebilsin, ayar yapmazsa şu anki gibi kalsın; namaz esnasındaki paging için de geçerli olsun". Açıkken uzun ayetin
+  her sayfası gözlükte bu kadar kalır, sonra sonraki sayfa; son sayfa ayet değişene kadar (`glasses/GlassesPaging`, JVM testli).
+  - Eklenti gösterdiği ayetin sayfa sayısını köprüye bildirir (`/state?...&sayfa=2:282:3`, `app.js pagesDesc`; köprü
+    `GlassesBridge.pagesOf`, log `[g2] eklenti sayfa: 2:282 3 sayfa`); uygulama `GlassesState.pageIndex`'i yollar (-1 = eski
+    davranış: ilerlemeyle), `layout.pickPage` `pageIndex >= 0` ise onu alır (son sayfada durur; elle kaydırma otomatik sayfa
+    değişene kadar).
+  - Sayfa saati `MainViewModel.tickGlassesPage` (200 ms): **namazda** ayet gözlükte göründüğünden beri (`PageClock`; zikir /
+    ezan kartı, boş ekran sıfırlar), imam sonraki ayete geçince yeni ayet hemen gelir (imam beklemez). **Kur'an dinlerken** çalma
+    konumu (duraklatınca durur; `ReciteUi.pageElapsedMs`) ve sayfalar bitmeden sonraki ayete geçilmez: sayfa sayısı × süre ayetin
+    süresinden (ses + ayet arası bekleme) uzunsa çalan ayetin arkasına fark kadar sessizlik öğesi (`ReciteController.ensureHold`,
+    `ReciteItem.holdMediaId` "2:282#sayfa", `GapMediaSourceFactory` sadece `SilenceMediaSource`) — oynatıcı duraklamaz
+    (bildirim / arka plan / ses odağı aynı; duraklat-devam arka planda ön plan servisi sorunu çıkarabilirdi). Beklemede sayfada
+    "BEKLEME", ⏮ / sarma biten ayete. Gözlük bağlı değilse / sayfa sayısı gelmediyse bekleme yok.
 - Ayarlar (DataStore): `reciteReciter` (varsayılan Alafasy_128kbps), `reciteDisplay` (İKİSİ), `reciteSurah` / `reciteAyah` (son
   dinlenen — sayfa açılınca oradan). Log: `[dinle] <kâri> Bakara 2:255 (32 oge)`, `[indir] basladi / bitti`.
 - Test: JVM `recite` (62 kontrol, CI'da quran.bin ile 63: kâriler, plan — 6236 ayet + 112 besmele yürüyüş, önceki/sonraki sure sınırları, dosya adları,

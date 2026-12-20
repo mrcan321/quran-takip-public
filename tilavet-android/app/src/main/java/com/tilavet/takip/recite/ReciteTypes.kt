@@ -47,12 +47,21 @@ data class ReciteUi(
     val error: String? = null,
     /** Calan ogenin sonundaki ayet arasi bekleme (ms; [durationMs]'e dahil — bkz. ReciteGap). */
     val gapMs: Long = 0,
+    /**
+     * Ayetten sonraki sayfa beklemesi caliyor (G2 sayfalari bitmeden sonraki ayete gecilmesin — GlassesPaging): [item] biten
+     * ayet, [positionMs] / [durationMs] onun (cubuk sonda), [holdPosMs] beklemedeki konum.
+     */
+    val holding: Boolean = false,
+    val holdPosMs: Long = 0,
 ) {
     /** Ayetin sesinin suresi (bekleme haric). */
     val audioMs: Long get() = ReciteGap.audioMs(durationMs, gapMs)
 
-    /** Ses bitti, ayet arasi beklemede (ekranda / gozlukte biten ayet kalir). */
-    val inGap: Boolean get() = active && ReciteGap.inGap(positionMs, durationMs, gapMs)
+    /** Ses bitti, ayet arasi / sayfa beklemesinde (ekranda / gozlukte biten ayet kalir). */
+    val inGap: Boolean get() = active && (holding || ReciteGap.inGap(positionMs, durationMs, gapMs))
+
+    /** Ayet baslayali gecen calma suresi (sayfa beklemesi dahil; duraklatinca durur) — gozlukte sureyle sayfalama. */
+    val pageElapsedMs: Long get() = if (holding) durationMs + holdPosMs else positionMs
 }
 
 /**
@@ -64,6 +73,8 @@ data class ReciteUi(
  */
 object ReciteGap {
     const val EXTRA_GAP_MS = "tilavet.recite.gap_ms"
+    /** Sayfa beklemesi ogesinin suresi (ReciteItem.holdMediaId; ses yok, sadece sessizlik). */
+    const val EXTRA_HOLD_MS = "tilavet.recite.hold_ms"
     const val MAX_TENTHS = 100
 
     fun ms(tenths: Int): Long = tenths.coerceIn(0, MAX_TENTHS) * 100L

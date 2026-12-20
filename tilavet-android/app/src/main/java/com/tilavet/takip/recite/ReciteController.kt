@@ -38,6 +38,8 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         private const val TICK_MS = 250L
         /** Bu kadar calindiktan sonra "onceki" ayetin basina doner (bir onceki ayete degil) — muzik calarlardaki gibi. */
         private const val RESTART_THRESHOLD_MS = 3000L
+        /** Sayfa beklemesi bu kadardan az degisirse oge yeniden kurulmaz (sure dosya acilinca netlesir). */
+        private const val HOLD_TOLERANCE_MS = 150L
 
         /** Indirilen kiraat dosyalari: uygulamaya ozel harici depo (izin gerekmez, kaldirinca silinir); yoksa ic depo. */
         fun storageRoot(ctx: Context): File = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "recitations")
@@ -76,6 +78,7 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            dropPastHolds()
             appendNextSurahIfNeeded()
         }
 
@@ -160,7 +163,9 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         gapMs = v
         val c = controller ?: return
         if (c.mediaItemCount == 0) return
-        val from = c.currentMediaItemIndex + 1
+        var from = c.currentMediaItemIndex + 1
+        // calan ayetin sayfa beklemesi yerinde kalir
+        if (from < c.mediaItemCount && ReciteItem.isHoldId(c.getMediaItemAt(from).mediaId)) from++
         if (from >= c.mediaItemCount) return
         val rest = (from until c.mediaItemCount).mapNotNull { ReciteItem.fromMediaId(c.getMediaItemAt(it).mediaId) }
         c.removeMediaItems(from, c.mediaItemCount)
@@ -215,7 +220,9 @@ class ReciteController(private val app: Application, private val scope: Coroutin
             it.clearMediaItems()
         }
         ticker?.cancel()
-        _ui.update { it.copy(active = false, playing = false, buffering = false, positionMs = 0, durationMs = 0) }
+        _ui.update {
+            it.copy(active = false, playing = false, buffering = false, positionMs = 0, durationMs = 0, holding = false, holdPosMs = 0)
+        }
     }
 
     fun next() {
@@ -225,6 +232,11 @@ class ReciteController(private val app: Application, private val scope: Coroutin
 
     fun previous() {
         val st = _ui.value
+        // sayfa beklemesinde: biten ayetin basina
+        if (st.active && st.holding) {
+            seekInAyah(0L)
+            return
+        }
         if (st.active && st.positionMs > RESTART_THRESHOLD_MS) {
             controller?.seekTo(0L)
             return
@@ -234,7 +246,64 @@ class ReciteController(private val app: Application, private val scope: Coroutin
     }
 
     fun seekTo(ms: Long) {
+        if (_ui.value.holding) {
+            seekInAyah(ms)
+            return
+        }
         controller?.seekTo(ms.coerceAtLeast(0L))
+    }
+
+    /** Sayfa beklemesindeyken sarma: biten ayetin ogesinde [ms]'e (bekleme ogesinden onceki oge). */
+    private fun seekInAyah(ms: Long) {
+        val c = controller ?: return
+        val cur = c.currentMediaItemIndex
+        val id = _ui.value.item.mediaId
+        val idx = (cur downTo 0).firstOrNull { c.getMediaItemAt(it).mediaId == id } ?: return
+        c.seekTo(idx, ms.coerceAtLeast(0L))
+    }
+
+    /**
+     * G2 sayfalari bitmeden sonraki ayete gecilmesin (Ayarlar → G2 SAYFALAMA: SAYFA SÜRESİ; GlassesPaging.holdMs): calan
+     * ayet [item] ise arkasina [holdMs] sessizlik ogesi (ReciteItem.holdMediaId) eklenir / guncellenir; 0 → varsa kaldirilir.
+     * MainViewModel sayfa saati her turda cagirir; degisiklik yoksa komut gitmez. Sessizlik caldigi icin oynatici
+     * duraklamaz (bildirim, arka plan, ses odagi aynen).
+     */
+    fun ensureHold(item: ReciteItem, holdMs: Long) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+        val cur = c.currentMediaItemIndex
+        if (cur !in 0 until c.mediaItemCount || c.getMediaItemAt(cur).mediaId != item.mediaId) return
+        val nextIdx = cur + 1
+        val next = if (nextIdx < c.mediaItemCount) c.getMediaItemAt(nextIdx) else null
+        val has = next != null && next.mediaId == item.holdMediaId
+        if (holdMs <= 0L) {
+            if (has) c.removeMediaItem(nextIdx)
+            return
+        }
+        if (has) {
+            val old = next!!.requestMetadata.extras?.getLong(ReciteGap.EXTRA_HOLD_MS, 0L) ?: 0L
+            if (kotlin.math.abs(old - holdMs) < HOLD_TOLERANCE_MS) return
+            c.removeMediaItem(nextIdx)
+        }
+        c.addMediaItem(nextIdx, holdItem(item, holdMs))
+        SessionLog.d(TAG, "[dinle] ${titleOf(item)}: sayfa beklemesi $holdMs ms (G2 sayfalari bitsin)")
+    }
+
+    /** Sayfa beklemesi ogelerini kaldir (ayar kapandi / gozluk yok) — calan bekleme kendi suresini bitirir. */
+    fun clearHolds() {
+        val c = controller ?: return
+        val cur = c.currentMediaItemIndex
+        for (i in c.mediaItemCount - 1 downTo 0) {
+            if (i != cur && ReciteItem.isHoldId(c.getMediaItemAt(i).mediaId)) c.removeMediaItem(i)
+        }
+    }
+
+    /** Gecilmis sayfa beklemeleri listede birikmesin. */
+    private fun dropPastHolds() {
+        val c = controller ?: return
+        for (i in c.currentMediaItemIndex - 1 downTo 0) {
+            if (ReciteItem.isHoldId(c.getMediaItemAt(i).mediaId)) c.removeMediaItem(i)
+        }
     }
 
     private fun jump(item: ReciteItem) {
@@ -266,7 +335,9 @@ class ReciteController(private val app: Application, private val scope: Coroutin
             c.prepare()
             c.playWhenReady = play
             _ui.update {
-                it.copy(active = true, item = items.first(), positionMs = 0, durationMs = 0, error = null)
+                it.copy(
+                    active = true, item = items.first(), positionMs = 0, durationMs = 0, error = null, holding = false, holdPosMs = 0,
+                )
             }
             SessionLog.d(
                 TAG,
@@ -282,10 +353,32 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         val c = controller ?: return
         if (!continueNext || c.mediaItemCount == 0) return
         if (c.currentMediaItemIndex < c.mediaItemCount - 2) return
-        val last = ReciteItem.fromMediaId(c.getMediaItemAt(c.mediaItemCount - 1).mediaId) ?: return
+        val last = ReciteItem.fromAnyMediaId(c.getMediaItemAt(c.mediaItemCount - 1).mediaId) ?: return
         if (last.ayah < RecitePlan.ayahCount(last.surah)) return
         val ns = RecitePlan.nextSurah(last.surah) ?: return
         c.addMediaItems(RecitePlan.surahItems(ns, 1, basmala).map { mediaItem(it) })
+    }
+
+    /** Sayfa beklemesi ogesi: [holdMs] sessizlik, baslik ayetin (bildirim degismez); adres kullanilmaz (GapMediaSourceFactory). */
+    private fun holdItem(item: ReciteItem, holdMs: Long): MediaItem {
+        val uri = Uri.parse(RecitePlan.url(reciter.id, item.fileName))
+        return MediaItem.Builder()
+            .setMediaId(item.holdMediaId)
+            .setUri(uri)
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder()
+                    .setMediaUri(uri)
+                    .setExtras(Bundle().apply { putLong(ReciteGap.EXTRA_HOLD_MS, holdMs) })
+                    .build()
+            )
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(titleOf(item))
+                    .setArtist(reciter.name)
+                    .setAlbumTitle("Kur'an-ı Kerim")
+                    .build()
+            )
+            .build()
     }
 
     private fun mediaItem(item: ReciteItem): MediaItem {
@@ -316,25 +409,45 @@ class ReciteController(private val app: Application, private val scope: Coroutin
         val c = controller ?: return
         val active = c.mediaItemCount > 0
         val current = c.currentMediaItem
-        val cur = ReciteItem.fromMediaId(current?.mediaId)
+        val holding = active && ReciteItem.isHoldId(current?.mediaId)
+        val cur = ReciteItem.fromAnyMediaId(current?.mediaId)
         val playing = c.isPlaying
         val buffering = c.playbackState == Player.STATE_BUFFERING && c.playWhenReady
         val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val local = current?.requestMetadata?.mediaUri?.scheme == "file"
         // calan ogenin kendi beklemesi (ayar degisince calan oge eski beklemeyle biter); istekte yoksa ayardaki
         val gap = current?.requestMetadata?.extras?.getLong(ReciteGap.EXTRA_GAP_MS, -1L)?.takeIf { it >= 0 } ?: gapMs
+        val pos = c.currentPosition.coerceAtLeast(0L)
         _ui.update { st ->
-            st.copy(
-                active = active,
-                playing = playing,
-                buffering = buffering,
-                item = if (active && cur != null) cur else st.item,
-                positionMs = if (active) c.currentPosition.coerceAtLeast(0L) else st.positionMs,
-                durationMs = if (active) dur else st.durationMs,
-                fromLocal = active && local,
-                gapMs = if (active) gap else gapMs,
-                error = if (playing) null else st.error,
-            )
+            if (holding) {
+                // sayfa beklemesi: biten ayet ekranda, cubuk sonda (ayetin suresi / beklemesi oldugu gibi)
+                val d = st.durationMs.takeIf { st.holding || st.item == cur } ?: 0L
+                st.copy(
+                    active = true,
+                    playing = playing,
+                    buffering = buffering,
+                    item = cur ?: st.item,
+                    positionMs = d,
+                    durationMs = d,
+                    holding = true,
+                    holdPosMs = pos,
+                    error = if (playing) null else st.error,
+                )
+            } else {
+                st.copy(
+                    active = active,
+                    playing = playing,
+                    buffering = buffering,
+                    item = if (active && cur != null) cur else st.item,
+                    positionMs = if (active) pos else st.positionMs,
+                    durationMs = if (active) dur else st.durationMs,
+                    fromLocal = active && local,
+                    gapMs = if (active) gap else gapMs,
+                    holding = false,
+                    holdPosMs = 0,
+                    error = if (playing) null else st.error,
+                )
+            }
         }
         if (playing) startTicker() else ticker?.cancel()
     }
@@ -347,7 +460,9 @@ class ReciteController(private val app: Application, private val scope: Coroutin
                 val c = controller ?: break
                 val pos = c.currentPosition.coerceAtLeast(0L)
                 val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 }
-                _ui.update { it.copy(positionMs = pos, durationMs = dur ?: it.durationMs) }
+                _ui.update {
+                    if (it.holding) it.copy(holdPosMs = pos) else it.copy(positionMs = pos, durationMs = dur ?: it.durationMs)
+                }
                 delay(TICK_MS)
             }
         }

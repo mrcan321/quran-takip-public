@@ -75,6 +75,8 @@ const S = {
   screen: null,         // son hesaplanan ekran
   screenDesc: '',       // kopruye bildirilen gozluk duzeni (/state ekran)
   reportedDesc: '',     // en son ayrica bildirilen duzen (reportScreen)
+  pagesDesc: '',        // gosterilen ayetin sayfa sayisi "sure:ayet:N" (uygulama sureyle sayfalamada kullanir)
+  reportedPages: '',
   busy: false,
   dirty: false,
   active: true,         // eklenti gozlukte on planda
@@ -571,7 +573,8 @@ function imageKey(screen) {
 function clientQuery() {
   return `&surum=${CLIENT_VERSION}&kod=${encodeURIComponent(CODE_SOURCE)}` +
     (PACKAGE_VERSION ? '&paket=' + encodeURIComponent(PACKAGE_VERSION) : '') +
-    (S.screenDesc ? '&ekran=' + encodeURIComponent(S.screenDesc) : '');
+    (S.screenDesc ? '&ekran=' + encodeURIComponent(S.screenDesc) : '') +
+    (S.pagesDesc ? '&sayfa=' + encodeURIComponent(S.pagesDesc) : '');
 }
 
 /** Gozluge ekran aktarim suresi (tani; koprunun log'unda "eklenti aktarim: 4 karo 820 ms"). */
@@ -591,8 +594,9 @@ function reportDrawn(seq) {
 
 /** Duzen degisince hemen bildir (uzun yoklama 20 sn bekleyebilir); yanit kullanilmaz. */
 function reportScreen() {
-  if (!S.connected || S.screenDesc === S.reportedDesc) return;
+  if (!S.connected || (S.screenDesc === S.reportedDesc && S.pagesDesc === S.reportedPages)) return;
   S.reportedDesc = S.screenDesc;
+  S.reportedPages = S.pagesDesc;
   fetch(`${BASE}/state?since=-1&wait=0${clientQuery()}`, { cache: 'no-store' }).catch(() => {});
 }
 
@@ -610,6 +614,15 @@ function screenDesc(screen) {
       (screen.bigFace ? ` ${screen.bigFace.id} ${screen.bigFace.weight}` : '');
   }
   return screen.layout.startsWith('arabic') ? 'arapca' : 'normal';
+}
+
+/**
+ * Gosterilen ayetin sayfa sayisi ("2:282:3"): uygulama sureyle sayfalamada son sayfada durur, Kur'an dinlerken sayfalar
+ * bitmeden sonraki ayete gecmez (Ayarlar → G2 SAYFALAMA: SAYFA SÜRESİ). Ayet yoksa (bos ekran, not karti, demo) ''.
+ */
+function pagesDesc(st, screen) {
+  if (!st || !st.surah || st.noteTitle || screen.blank || screen.demoLevel) return '';
+  return `${L.ayahKey(st)}:${screen.pages || 1}`;
 }
 
 function schedule() {
@@ -634,6 +647,7 @@ async function flush() {
       screen.bigFace = S.bigFace;   // yerlesim bu fontla olculdu; cizim ve karo anahtari da bununla
       S.screen = screen;
       S.screenDesc = S.connected && S.st && S.bridge ? screenDesc(screen) : '';
+      S.pagesDesc = S.connected && S.bridge ? pagesDesc(S.st, screen) : '';
       reportScreen();
       drawPhonePreview(screen);
       // Ekran gozlukte tamamen cizildiyse kopruye bildir: uygulama ara ayetin suresini gozlukte gorundugu andan sayar

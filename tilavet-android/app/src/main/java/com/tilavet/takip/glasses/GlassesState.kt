@@ -23,6 +23,11 @@ data class GlassesState(
     val tentative: Boolean = false,
     /** Okunan ayette imamin geldigi yer: son vurgulu kelime / ayetin kelime sayisi (0-1) — uzun mealde sayfa secimi. */
     val progress: Double = 0.0,
+    /**
+     * Sureyle sayfalama (Ayarlar → G2 SAYFALAMA: SAYFA SÜRESİ; bkz. GlassesPaging): >= 0 ise uzun ayetin gosterilecek sayfasi
+     * (eklenti son sayfada durur — layout.js pickPage), -1 = sayfa [progress]'e gore (imamin / sesin ilerlemesi, eski davranis).
+     */
+    val pageIndex: Int = -1,
     val meal: String = "",
     /** Ayet metni (KFGQPC yazimi, MushafData.displayText) — eklenti Arapca goruntusu icin. */
     val arabic: String = "",
@@ -123,6 +128,7 @@ data class GlassesState(
         sb.append(",\"surahAyahCount\":").append(surahAyahCount)
         sb.append(",\"tentative\":").append(tentative)
         sb.append(",\"progress\":").append(if (progress.isFinite()) "%.3f".format(java.util.Locale.ROOT, progress) else "0")
+        sb.append(",\"pageIndex\":").append(pageIndex)
         sb.append(",\"meal\":").append(quote(meal))
         sb.append(",\"arabic\":").append(quote(arabic))
         sb.append(",\"showArabic\":").append(showArabic)

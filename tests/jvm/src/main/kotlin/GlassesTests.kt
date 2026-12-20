@@ -1,4 +1,5 @@
 import com.tilavet.takip.glasses.GlassesBridge
+import com.tilavet.takip.glasses.GlassesPaging
 import com.tilavet.takip.glasses.GlassesState
 import org.json.JSONObject
 import java.io.File
@@ -63,6 +64,35 @@ fun glassesTests(): Int {
     ck.ok("json progress", Math.abs(j.getDouble("progress") - 0.457) < 1e-9) { j.get("progress").toString() }
     ck.ok("json alanlar", j.getBoolean("tentative") && j.getBoolean("showArabic") && j.getInt("surah") == 2 &&
         j.getInt("ayah") == 255 && j.getString("rakat") == tricky.rakat && j.getString("noteTitle") == "TEKBİR")
+    ck.ok("json sayfa", JSONObject(GlassesState().toJson(0)).getInt("pageIndex") == -1 &&
+        JSONObject(GlassesState(pageIndex = 2).toJson(0)).getInt("pageIndex") == 2)
+    ck.ok("sayfa suresi", GlassesPaging.ms(0) == 0L && GlassesPaging.ms(40) == 4000L && GlassesPaging.ms(-1) == 0L &&
+        GlassesPaging.ms(500) == 10_000L && GlassesPaging.label(0) == "KAPALI" && GlassesPaging.label(45) == "4,5 sn" &&
+        GlassesPaging.label(100) == "10,0 sn")
+    ck.ok("sureyle sayfa", GlassesPaging.index(0, 4000, 3) == 0 && GlassesPaging.index(3999, 4000, 3) == 0 &&
+        GlassesPaging.index(4000, 4000, 3) == 1 && GlassesPaging.index(8100, 4000, 3) == 2 &&
+        GlassesPaging.index(60_000, 4000, 3) == 2 && GlassesPaging.index(9000, 4000, 0) == 2 &&
+        GlassesPaging.index(9000, 0, 3) == 0 && GlassesPaging.index(-5, 4000, 3) == 0)
+    ck.ok("sayfa beklemesi", GlassesPaging.holdMs(4000, 3, 7000) == 5000L && GlassesPaging.holdMs(4000, 3, 12_000) == 0L &&
+        GlassesPaging.holdMs(4000, 3, 15_000) == 0L && GlassesPaging.holdMs(4000, 1, 1000) == 0L &&
+        GlassesPaging.holdMs(4000, 0, 1000) == 0L && GlassesPaging.holdMs(0, 3, 1000) == 0L &&
+        GlassesPaging.holdMs(4000, 3, 0) == 0L)
+    ck.ok("sayfa bildirimi", GlassesPaging.parseReport("2:282:3") == ("2:282" to 3) &&
+        GlassesPaging.parseReport("36:0:1") == ("36:0" to 1) && GlassesPaging.parseReport("2:282") == null &&
+        GlassesPaging.parseReport("0:1:2") == null && GlassesPaging.parseReport("2:1:0") == null &&
+        GlassesPaging.parseReport("a:b:c") == null && GlassesPaging.parseReport("2:-1:2") == null)
+    run {
+        // namaz: ayet degisince saat sifirdan, bos anahtar sifirlar
+        val pc = com.tilavet.takip.glasses.PageClock()
+        val a = pc.elapsed("2:255", 1000)
+        val b1 = pc.elapsed("2:255", 5500)
+        val c = pc.elapsed("2:256", 6000)
+        val d = pc.elapsed("2:256", 7000)
+        val e = pc.elapsed("", 8000)
+        val f = pc.elapsed("2:256", 9000)
+        ck.ok("namaz sayfa saati", a == 0L && b1 == 4500L && c == 0L && d == 1000L && e == 0L && f == 0L) {
+            "$a $b1 $c $d $e $f" }
+    }
     ck.ok("json NaN", JSONObject(GlassesState(progress = Double.NaN).toJson(0)).getDouble("progress") == 0.0)
     ck.ok("json buyuk yazi", !j.getBoolean("bigText") && JSONObject(GlassesState().toJson(0)).getBoolean("bigText"))
     ck.ok("json yazi boyutu", JSONObject(GlassesState().toJson(0)).getInt("textPx") == GlassesState.DEFAULT_TEXT_PX &&
@@ -210,6 +240,22 @@ fun glassesTests(): Int {
     ck.ok("aktarim logu", synchronized(logs) {
         logs.count { it == "eklenti aktarim: 4 karo 820 ms" } == 1 && logs.count { it.startsWith("eklenti aktarim:") } == 1
     }) { synchronized(logs) { logs.toString() } }
+    // eklentinin olctugu sayfa sayisi (sureyle sayfalama): gecerli deger tutulur, bozuk deger yok sayilir, 1 sayfa log'a yazilmaz
+    ck.ok("sayfa sayisi yok", b.pagesOf("2:282") == 0)
+    http(port, "/state?since=-1&wait=0&surum=3&sayfa=2%3A282%3A3")
+    http(port, "/state?since=-1&wait=0&surum=3&sayfa=2%3A282%3A3")
+    http(port, "/state?since=-1&wait=0&surum=3&sayfa=108%3A1%3A1")
+    http(port, "/state?since=-1&wait=0&surum=3&sayfa=36%3A0%3A1")
+    http(port, "/state?since=-1&wait=0&surum=3&sayfa=2%3A282")
+    http(port, "/state?since=-1&wait=0&surum=3&sayfa=200%3A1%3A2")
+    http(port, "/state?since=-1&wait=0&surum=3&sayfa=2%3A283%3Ax")
+    ck.ok("sayfa sayisi", b.pagesOf("2:282") == 3 && b.pagesOf("108:1") == 1 && b.pagesOf("36:0") == 1 &&
+        b.pagesOf("200:1") == 0 && b.pagesOf("2:283") == 0) { "${b.pagesOf("2:282")} ${b.pagesOf("108:1")}" }
+    ck.ok("sayfa logu", synchronized(logs) {
+        logs.count { it == "eklenti sayfa: 2:282 3 sayfa" } == 1 && logs.count { it.startsWith("eklenti sayfa:") } == 1
+    }) { synchronized(logs) { logs.toString() } }
+    for (i in 1..40) http(port, "/state?since=-1&wait=0&surum=3&sayfa=3%3A$i%3A2")
+    ck.ok("sayfa sayisi sinirli", b.pagesOf("3:40") == 2 && b.pagesOf("3:1") == 0) { "${b.pagesOf("3:1")}" }
     // .ehpk sayfayi kopruden acinca hangi yoldan geldigi log'da (bir kez)
     val pg = http(port, "/?kaynak=ehpk&yol=goruntu")
     http(port, "/?kaynak=ehpk&yol=goruntu")
@@ -281,7 +327,8 @@ fun glassesServe(dir: File, fontDir: File, port: Int): Int {
             listening = s.optBoolean("listening"), sim = s.optBoolean("sim"), status = s.optString("status"),
             surah = s.optInt("surah"), ayah = s.optInt("ayah"), surahName = s.optString("surahName"),
             surahAyahCount = s.optInt("surahAyahCount"), tentative = s.optBoolean("tentative"),
-            progress = s.optDouble("progress", 0.0), meal = s.optString("meal"), arabic = s.optString("arabic"),
+            progress = s.optDouble("progress", 0.0), pageIndex = s.optInt("pageIndex", -1),
+            meal = s.optString("meal"), arabic = s.optString("arabic"),
             showArabic = s.optBoolean("showArabic"), arabicOnly = s.optBoolean("arabicOnly"), bigText = s.optBoolean("bigText", true),
             textPx = s.optInt("textPx", GlassesState.DEFAULT_TEXT_PX), bigHeader = s.optBoolean("bigHeader", true),
             hideRakat = s.optBoolean("hideRakat"),

@@ -85,7 +85,9 @@ MIN_TILES = {"font_atkinson_ince": 1, "font_atkinson_cok_kalin": 1, "font_lexend
              # mealde ayet adi: ayni ayet, yazi degisti → yeniden cizilir
              "ayet_adi_basta": 1, "ayet_adi_sonda": 1,
              # dinleme modu: buyuk Arapca goruntusu gitmeli
-             "dinle_ar_kevser": 1, "dinle_besmele": 1}
+             "dinle_ar_kevser": 1, "dinle_besmele": 1,
+             # sureyle sayfalama (G2 SAYFALAMA: SAYFA SÜRESİ): ayni ayet, uygulamanin sectigi sayfa → yeniden cizilir
+             "sure_sayfa_0": 1, "sure_sayfa_1": 1}
 # bilerek bombos ekran (ust bilgi / durum yazisi gizli): gozluk goruntusunde cizili piksel OLMAMALI
 EXPECT_EMPTY = {"bos_ustsuz", "durum_gizli_bosta", "durum_gizli_dinleniyor"}
 
@@ -103,6 +105,11 @@ def scenario(arabic):
         ("buyuk_kursi_sonu", dict(BIG, **KURSI, progress=0.95), [], 2.5),
         ("buyuk_uzun_orta", dict(BIG, surah=2, ayah=282, surahName="Bakara", surahAyahCount=286, progress=0.5,
                                  meal=LONG_TR), [], 2.5),
+        # sureyle sayfalama: ilerleme sonda ama uygulama 1. / 2. sayfayi istiyor
+        ("sure_sayfa_0", dict(BIG, surah=2, ayah=282, surahName="Bakara", surahAyahCount=286, progress=0.95,
+                              meal=LONG_TR, pageIndex=0), [], 2.5),
+        ("sure_sayfa_1", dict(BIG, surah=2, ayah=282, surahName="Bakara", surahAyahCount=286, progress=0.95,
+                              meal=LONG_TR, pageIndex=1), [], 2.5),
         ("buyuk_tekbir", dict(BIG, noteTitle="TEKBİR", noteReading="Allâhu ekber", noteTurkish="Allah en büyüktür"),
          [], 2.5),
         ("buyuk_rekat_gizli", dict(BIG, **KURSI, progress=0.1, hideRakat=True), [], 2.5),
