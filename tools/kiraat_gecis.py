@@ -132,6 +132,7 @@ def main():
         files = 0
         boundaries = []
         problems = []
+        per_file = []
         for seq in SEQUENCES:
             prev = None
             for f in seq:
@@ -150,6 +151,7 @@ def main():
                             lead = trail = dur = None
                         cache[f] = (hdr, lead, trail, dur)
                         files += 1
+                        per_file.append((f, hdr, data[:4]))
                         if hdr:
                             formats.add((hdr[0], hdr[1]))
                             if hdr[4] is not None:
@@ -177,6 +179,11 @@ def main():
             med = None
             line = f"{rid:44s} dosya {files:2d}  (olculemedi)"
         print(line + ("  !! " + "; ".join(problems) if problems else ""))
+        # karisik bicim (ornekleme hizi / kanal) ya da cozulemeyen dosya: dosya dosya (hangi sureler — sure gecisinde mi)
+        if len(formats) > 1 or any(p.endswith(")") and "cozulemedi" in p for p in problems):
+            for f, hdr, head in per_file:
+                fmt = f"{hdr[0]} Hz {hdr[1]} kanal {hdr[2]} kbps" if hdr else "MP3 cercevesi yok"
+                print(f"    {f}: {fmt}, ilk baytlar {head!r}")
         summary.append((rid, med, len(formats), problems))
     multi = [r for r, _, nf, _ in summary if nf > 1]
     meds = [m for _, m, _, _ in summary if m is not None]

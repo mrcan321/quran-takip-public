@@ -327,6 +327,11 @@ telefona geçmiyordu.
   `ses cikisi acildi #2 … yeniden acildi` (dosyalar farklı örnekleme hızı / kanal), `ses bicimi degisti`, `ses yuklenirken
   bekledi N ms`. `tools/kiraat_gecis.py` (derleme.yml `kiraat` işi, CI'da): kâri başına ardışık ayet dosyalarının baş / son
   sessizliği (geçişteki toplam sessizlik), biçim değişimi, LAME başlığı.
+  Kullanıcı sonra: "başka kâriyi açınca kopma hissi gitti" → dosyaların kendisi. Ölçüm (20.12, 26 kâri, Fatiha / besmele → İhlâs /
+  Bakara başı; geçişteki toplam sessizlik medyanı): Alafasy 60 ms (LAME başlıklı, boşluksuz), Sudais / Rifai / Dussary / Kahtânî /
+  Budair 30, Şureym / Katâmî / Fâris Abbâd / Şâtırî 60, Ghamadi 75, Tablâvî 85, Ayman Süveyd 105, Abdulbâsit murattal 165, Ayyûb
+  300, Basfar 410, Ali Câbir 545, Huzeyfî 635, Cibrîl 965, Minşâvî murattal 1125, **Husarî 1190**; mücevved: Abdulbâsit 1830, Minşâvî
+  2420, Husarî 3800 ms. Mâhir'de dosyalar mono / stereo karışık; Acemî (ketaballah) dosyaları libsndfile'la çözülemedi.
 - Ayarlar (DataStore): `reciteReciter` (varsayılan Alafasy_128kbps), `reciteDisplay` (İKİSİ), `reciteSurah` / `reciteAyah` (son
   dinlenen — sayfa açılınca oradan). Log: `[dinle] <kâri> Bakara 2:255 (32 oge)`, `[indir] basladi / bitti`.
 - Test: JVM `recite` (62 kontrol, CI'da quran.bin ile 63: kâriler, plan — 6236 ayet + 112 besmele yürüyüş, önceki/sonraki sure sınırları, dosya adları,
