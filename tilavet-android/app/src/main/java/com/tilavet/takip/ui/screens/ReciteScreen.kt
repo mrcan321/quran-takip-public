@@ -678,7 +678,12 @@ private fun PlayerBar(
         Row {
             Text(clock(pos), fontFamily = style.label, fontSize = 10.sp, color = palette.fgDim)
             Spacer(Modifier.weight(1f))
-            Text(if (dur > 0) clock(dur) else "—", fontFamily = style.label, fontSize = 10.sp, color = palette.fgDim)
+            // ayet arasi bekleme aciksa sesin suresinin yaninda "+1,0 sn" (Ayarlar → AYET ARASI BEKLEME)
+            val gap = if (r.active && r.gapMs > 0) "  +${r.gapMs / 1000},${(r.gapMs % 1000) / 100} sn" else ""
+            Text(
+                if (dur > 0) clock(dur) + gap else "—",
+                fontFamily = style.label, fontSize = 10.sp, color = palette.fgDim,
+            )
         }
         Spacer(Modifier.height(4.dp))
         Row(
