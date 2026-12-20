@@ -300,6 +300,8 @@ telefona geçmiyordu.
   paylaşır; gözlükte dokunmatik kaydırma elle. Bekleme varken: meal görünüyorsa (MEAL / İKİSİ) ilerleme ses + bekleme üzerinden
   (`ReciteGlasses.progress(..., spreadGap = true)` — her meal sayfası eşit okuma süresi, son sayfa beklemeden pay alır), sadece
   ARAPÇA'da sesle (son sayfa beklemede kalır).
+  CI (commit 6d0c46d): Android derlemesi, test kapısı (g2 + glasses, recite 63/63, kötüleşen 0) ve G2 simülatörü yeşil; ses
+  tanıma kararlarına dokunulmadı. Telefonda denenmedi (bekleme sesi, kaydırıcı değişince sıradaki ayetler).
 - Ayarlar (DataStore): `reciteReciter` (varsayılan Alafasy_128kbps), `reciteDisplay` (İKİSİ), `reciteSurah` / `reciteAyah` (son
   dinlenen — sayfa açılınca oradan). Log: `[dinle] <kâri> Bakara 2:255 (32 oge)`, `[indir] basladi / bitti`.
 - Test: JVM `recite` (62 kontrol, CI'da quran.bin ile 63: kâriler, plan — 6236 ayet + 112 besmele yürüyüş, önceki/sonraki sure sınırları, dosya adları,
