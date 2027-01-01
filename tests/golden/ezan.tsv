@@ -38,6 +38,9 @@ rnnt	namaz_sabah_kamet_fatiha_isra_fatiha_adiyat.wav	40.0 CHANGED KAMET KAMET
 rnnt	namaz_sabah_kamet_fatiha_isra_fatiha_adiyat.wav	50.0 END_FINAL KAMET TEVHID
 rnnt	namaz_yatsi11_kamet_fatiha_enam_fatiha_ankebut.wav	25.0 OPEN KAMET KAMET
 rnnt	namaz_yatsi11_kamet_fatiha_enam_fatiha_ankebut.wav	35.0 END_FINAL KAMET TEVHID
+rnnt	namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav	10.0 OPEN KAMET KAMET
+rnnt	namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav	15.0 CHANGED KAMET TEKBIR_SON
+rnnt	namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav	20.0 END_FINAL KAMET TEVHID
 rnnt	namaz_yatsi2_kamet_fatiha_taha_fatiha_taha.wav	185.0 OPEN EZAN · KAMET SEHADET_TEVHID
 rnnt	namaz_yatsi2_kamet_fatiha_taha_fatiha_taha.wav	205.0 CHANGED EZAN · KAMET SEHADET_RESUL
 rnnt	namaz_yatsi2_kamet_fatiha_taha_fatiha_taha.wav	225.0 CHANGED EZAN · KAMET HAYYA_FELAH
@@ -104,6 +107,9 @@ rnnt-hibrit	namaz_sabah_kamet_fatiha_isra_fatiha_adiyat.wav	40.0 CHANGED KAMET K
 rnnt-hibrit	namaz_sabah_kamet_fatiha_isra_fatiha_adiyat.wav	50.0 END_FINAL KAMET TEVHID
 rnnt-hibrit	namaz_yatsi11_kamet_fatiha_enam_fatiha_ankebut.wav	25.0 OPEN KAMET KAMET
 rnnt-hibrit	namaz_yatsi11_kamet_fatiha_enam_fatiha_ankebut.wav	35.0 END_FINAL KAMET TEVHID
+rnnt-hibrit	namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav	10.0 OPEN KAMET KAMET
+rnnt-hibrit	namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav	15.0 CHANGED KAMET TEKBIR_SON
+rnnt-hibrit	namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav	20.0 END_FINAL KAMET TEVHID
 rnnt-hibrit	namaz_yatsi2_kamet_fatiha_taha_fatiha_taha.wav	189.0 OPEN EZAN · KAMET SEHADET_TEVHID
 rnnt-hibrit	namaz_yatsi2_kamet_fatiha_taha_fatiha_taha.wav	209.0 CHANGED EZAN · KAMET SEHADET_RESUL
 rnnt-hibrit	namaz_yatsi2_kamet_fatiha_taha_fatiha_taha.wav	229.0 CHANGED EZAN · KAMET HAYYA_FELAH
