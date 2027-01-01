@@ -4,7 +4,7 @@ name: Android CI
 #   model — ASR modeli (ONNX) GitHub Release'te (MODEL_TAG) yoksa NeMo'dan export edip oraya yukler
 #           (model-export.yml). Model repoda tutulamayacak kadar buyuk (~450 MB); bir kez uretilir.
 #   test  — APK oncesi test kapisi (tests.yml → tests/gate.py): gercek kayit transkriptleri, zorlama + teravih
-#           bilesimleri, Kotlin = Python birebirlik; baseline'dan kotu sonuc → APK derlenmez. Kapsam degisen dosyalara
+#           bilesimleri, Kotlin = Python birebirlik (karar izi + hizalama); baseline'dan kotu sonuc → APK derlenmez. Kapsam degisen dosyalara
 #           gore (tools/ci_kapsam.sh).
 #   apk   — Kuran asset'leri + test fixture'lari uretir, modeli release'ten indirir, release APK derler
 #           (debuggable degil → ART tam optimize eder; imza repodaki sabit keystore, minify kapali).

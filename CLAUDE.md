@@ -2180,6 +2180,9 @@ chunk'ların sadece ~%27'si geçer, kilit çok gecikir).
   S4 79 → 58, S5 71 → 47; hibrit S1 15 → 5, S3 15 → 5, S4 87 → 45, S5 73 → 26; kilitlenen bölüm hibrit S4 681 → 685, S5 691 → 697. Eski kayıtlardan
   değişen 8'i de iyileşme (yanlış ya da gecikme artan yok). Fixture senaryo 45-48 → **48 × 1093**.
   - Eşit izlerden **takip edilen suredeki** seçilir: ilk hâli gürültü testinde sabah 6'da 26:183 yerine 11:85'e geçmişti ("ولا تعثوا في الأرض").
+- **CI teyidi** (test kapısı, baseline güncellendi): zorlama sayıları yereldekiyle aynı, Kotlin = Python 388 kayıt + 180 hizalama fark 0, fixture
+  1093/1093, G2 simülatörü geçti. `hide_false` 2 → 3: yeni kayıtta 58:8'in ASR'siz bölümü (159-174. sn), eskilerde değişen yok. Baseline'daki diğer
+  artışlar yeni kaydın ölçüye katılması (ör. rnnt yanlış kilitli 0 → 6: sabit parçalı zincirde bu kaydın 1. rekâtı; hibritte 2. kayıt parçası 1).
 - Denenmeyen / alınmayan: eşit geçişi ilk parçada hiç göstermemek (5:97'nin 5 sn'si) — doğru olan eşit geçişleri de (ör. 25:39 / 14:46) bir parça
   geciktirir. 20 sn kuralını uzatmak: vaazda metin daha uzun asılı kalır.
 - Açık: 138-173 arası 58:8'in ASR'si boş (metin 158'de kalkar, 173'te döner); selam "لا عليكم" tanınmadı (hibritte rekât sayacı sonda SELAM demiyor).
