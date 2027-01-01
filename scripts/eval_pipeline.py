@@ -149,6 +149,7 @@ EXPECTED = {
     "namaz_yatsi10_fatiha_neml_fatiha_neml.wav": "coklu",
     "namaz_yatsi11_kamet_fatiha_enam_fatiha_ankebut.wav": "coklu",
     "namaz_yatsi12_fatiha_lokman_fatiha_lokman.wav": "coklu",
+    "namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav": "coklu",
 }
 
 # Takip simulasyonu icin zaman cizelgesi: [(baslangic_sn, sure | None), ...] — sure gecisleri.
@@ -301,6 +302,13 @@ TIMELINE = {
     # Bolum Lokman sayilir (ekranda Lokman kalmali; imamin okudugu sozler 31:29'da da var).
     "namaz_yatsi12_fatiha_lokman_fatiha_lokman.wav": [(0, None), (20.5, 1), (65.5, 31), (190.5, None), (235.3, 1), (276.5, 31),
                                                       (343.5, None)],
+    # Yatsi 01.01.2027 (camide telefon, 11 dk 11 sn, 1. rekatta gurultulu / bozuk ASR): kayit kametin sonunda basliyor (0-20) →
+    # Fatiha 45.0-78 → Mucadele 58:7 (87.3) 58:8 (133.4) 58:9 (175.8) 58:10 (200.3-220.5) → rukû; Fatiha 273.3-305 → 58:11 (320)
+    # 58:12 (353.4) 58:13 (378.2-404.5) → rukû → 3-4. rekat sessiz → selam ~639. Onceki namazin konumu log'da yok (PREV_ZAMM yok).
+    # Telefonda 58:7 "إن الله يعلم ما في السماوات وما في" → 49:16 (yanlis gecis), 20 sn yeni eslesme yok → metin kalkti (151.7), kilit
+    # kaybi, 2. rekata kadar bos (bkz. TRAIL_DELTA).
+    "namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav": [
+        (0, None), (44.8, 1), (87.0, 58), (221.0, None), (273.0, 1), (319.5, 58), (405.0, None)],
 }
 
 

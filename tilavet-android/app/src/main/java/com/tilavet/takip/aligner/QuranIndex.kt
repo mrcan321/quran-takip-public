@@ -185,6 +185,48 @@ class QuranIndex private constructor(
     }
 
     // ============================================================
+    // Hizalayici icin bellekte korpus metni
+    // ============================================================
+    /**
+     * Tum normalize kelimeler tek karakter dizisinde, aralarinda bosluk: i..j kelimelerinin birlesik metni
+     * [chars] icinde offsets[i] .. offsets[j + 1] - 1 (son bosluk haric) — pencere basina string uretmeden taranir.
+     */
+    class CorpusText(val chars: CharArray, val offsets: IntArray) {
+        fun window(start: Int, size: Int): String = String(chars, offsets[start], offsets[start + size] - 1 - offsets[start])
+    }
+
+    val corpusText: CorpusText by lazy {
+        val sb = StringBuilder(wordCount * 6)
+        val off = IntArray(wordCount + 1)
+        for (i in 0 until wordCount) {
+            off[i] = sb.length
+            sb.append(getNormalized(i)).append(' ')
+        }
+        off[wordCount] = sb.length
+        CorpusText(sb.toString().toCharArray(), off)
+    }
+
+    /** Normalize kelime → gectigi pozisyonlar (artan) — Aligner.tiedPlaces. */
+    val wordPositions: Map<String, IntArray> by lazy {
+        val tmp = HashMap<String, ArrayList<Int>>()
+        for (i in 0 until wordCount) tmp.getOrPut(getNormalized(i)) { ArrayList() }.add(i)
+        tmp.mapValues { it.value.toIntArray() }
+    }
+
+    /** Her pozisyonun (kelime) kac farkli sorgu trigramini icerdigi — findCandidatePositions'in sayaci, tum korpus icin. */
+    fun trigramHits(queryTokens: List<String>): IntArray {
+        val map = ensureTrigramMap()
+        val all = HashSet<String>()
+        for (token in queryTokens) all.addAll(Normalizer.wordToTrigrams(token))
+        val hits = IntArray(wordCount)
+        for (tri in all) {
+            val positions = map[tri] ?: continue
+            for (p in positions) hits[p]++
+        }
+        return hits
+    }
+
+    // ============================================================
     // Trigram lookup — Python find_candidate_positions ile birebir
     // ============================================================
     /**

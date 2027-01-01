@@ -51,6 +51,7 @@ fun main(args: Array<String>) {
     }
     val code = when (args[0]) {
         "fixtures" -> fixtures(File(args[1]), File(args[2]))
+        "align" -> alignCases(File(args[1]), File(args[2]), File(args[3]))   // Aligner = aligner.py (tests/gate.py)
         "trace" -> trace(File(args[1]), File(args[2]), File(args[3]))
         "rakat" -> rakat(File(args[1]), File(args[2]), File(args[3]))
         "ezan" -> ezan(File(args[1]), File(args[2]), File(args[3]))
@@ -74,6 +75,28 @@ private fun engine(assets: File): Pair<QuranIndex, Aligner> {
     // Ayni parca metinleri (gercek kayitlar, bilesikler, zorlama) defalarca hizalaniyor: buyuk onbellek
     val al = Aligner(idx).apply { defaultWindowSlack = 2; cacheSize = 500_000 }
     return idx to al
+}
+
+/**
+ * Hizalama birebirligi: [in] satirlari JSON {"t": metin, "r": [bas, son]?, "x": [bas, son]?} → [out] satirlari
+ * "bas son skor" ya da "-" (Python aligner.py ile karsilastirilir) + toplam sure.
+ */
+private fun alignCases(assets: File, input: File, out: File): Int {
+    val (_, al) = engine(assets)
+    al.cacheSize = 0
+    val cases = input.readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
+    fun range(d: JSONObject, k: String) = d.optJSONArray(k)?.let { it.getInt(0)..it.getInt(1) }
+    al.align("الحمد لله رب العالمين")   // indeksleri isit
+    val t0 = System.nanoTime()
+    val sb = StringBuilder()
+    for (d in cases) {
+        val m = al.align(d.getString("t"), preferredRange = range(d, "r"), excludeRange = range(d, "x"))
+        sb.append(if (m == null) "-" else "${m.startWordIdx} ${m.endWordIdx} ${"%.6f".format(java.util.Locale.ROOT, m.score)}").append('\n')
+    }
+    val ms = (System.nanoTime() - t0) / 1e6
+    out.writeText(sb.toString())
+    println("align: ${cases.size} durum, ${"%.1f".format(java.util.Locale.ROOT, ms)} ms (ort ${"%.2f".format(java.util.Locale.ROOT, ms / maxOf(1, cases.size))} ms)")
+    return 0
 }
 
 private fun fixtures(assets: File, out: File): Int {

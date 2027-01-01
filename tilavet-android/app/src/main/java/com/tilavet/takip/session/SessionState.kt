@@ -28,6 +28,16 @@ data class PendingMatch(
     val altAyah: Int? = null,
 )
 
+/** Iz: secilmeyen / dogrulanmamis yer — sonraki parcalar devamina oturursa gecilir (StateMachine.TRAIL_DELTA). */
+data class Trail(
+    val surah: Int,
+    val ayah: Int,
+    val endWord: Int,
+    val chunkIndex: Int,
+    /** Devam parcasinin en dusuk skoru (esit yer ne kadar coksa o kadar yuksek). */
+    val minScore: Double,
+)
+
 /**
  * Bir oturum (namaz) suresince state machine'in tum durum bilgisi.
  * app.py'deki SessionState dataclass ile birebir.
@@ -80,6 +90,8 @@ data class SessionState(
     var fatihaTail: Boolean = false,
     /** Islenmekte olan parcanin indeksi (Fatiha bitti mi: son eslesmeden sonra parca gecti mi) — StateMachine.FATIHA_TAIL_WORDS. */
     var nowChunk: Int = 0,
+    /** Izler — StateMachine.TRAIL_DELTA. */
+    var trails: List<Trail> = emptyList(),
 )
 
 /**

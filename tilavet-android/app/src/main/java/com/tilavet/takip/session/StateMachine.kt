@@ -409,6 +409,37 @@ class StateMachine(
         // ekranda. Simdi bir onceki ayet 31:29 (ayni ifade), sonraki parca pencerede 31:29'da kalir, 31:31 okununca gecer. Eski kayitlarda
         // (gercek + dis + sentetik, iki zincir, 12750 parca) hicbir karar degismiyor.
         const val NEAR_TIE_MARGIN = 0.5
+        // Izler (yatsi 01.01.2027): secilmeyen / dogrulanmamis yerler birkac parca hatirlanir, sonraki parca oralardan birinin devamina
+        // oturuyorsa gecilir. 1. rekat zammi Mucadele 58:7 "إن الله يعلم ما في السماوات وما في الأرض" 5:97'de de birebir (telefonda budanmis
+        // aramada 49:16) → yanlis yere dogal gecis; sonraki "ثلاثة إلا بأكمله" 58:7'ye 72.5, pencereye 59.3 (fark < JUMP_MARGIN, gecis
+        // parcasi ayet basina oturmadigindan taze gecis kurallari da tutmadi) → 35 sn yanlis sure, kilit kaybi, 2. rekata kadar ekran bos.
+        // Iz kaynaklari: (a) Fatiha sonundaki taze dogal gecisin esit yerleri (Aligner.tiedPlaces), (b) kilitliyken dogrulanmayan gecis adayi,
+        // (c) kilit kaybinda dogrulanmayan (Fatiha disi) aday — (c) art arda gelen bozuk parcalarda her yeni adayin oncekini silmesine
+        // karsi (ayni kayit: 58:9 / 5:96 / 3:36 / 58:10 adaylari hic dogrulanmadi).
+        // Sonraki TRAIL_CHUNKS parcada >= 3 kelimelik metin her izin devamina (ayeti .. +TRAIL_AHEAD) hizalanir; izden ILERIDE bitiyor,
+        // pencereden TRAIL_MARGIN iyi (kilit kaybinda sart yok), izin esigini (TRAIL_MIN_SCORES: esit yer ne kadar coksa o kadar yuksek)
+        // geciyor ve tum Kuran'daki en iyi yerden en cok TRAIL_GLOBAL_MARGIN kotu ise dogrulanmis gecis sayilir.
+        // Eski kayitlar (gercek + dis + sentetik, iki zincir, 12994 parca): hicbir karar degismiyor.
+        const val TRAIL_DELTA = 3.0   // esit sayilan yerler: ham hizalama skoru farki
+        const val TRAIL_MAX_PLACES = 40   // gecis / gecis adayinda en cok esit yer (coksa ifade ozel degil)
+        const val TRAIL_RELOCK_PLACES = 8   // kilit kaybi adayinda
+        const val TRAIL_CHUNKS = 3
+        const val TRAIL_AHEAD = 2
+        const val TRAIL_MARGIN = 12.0
+        const val TRAIL_GLOBAL_MARGIN = 2.0
+        const val TRAIL_WINDOW_BELOW = 90.0   // pencere eslesmesi bundan iyiyse bakilmaz
+        const val TRAIL_CLEAR_SCORE = 80.0   // saglam eslesme (>= 3 kelime) izleri siler
+        val TRAIL_MIN_SCORES = listOf(4 to 70.0, 12 to 80.0, TRAIL_MAX_PLACES to 90.0)   // (esit yer sayisi, en dusuk skor)
+        // Siradaki ayet onceligi (yatsi 01.01.2027): okunan ayetin sonuna gelinmisken (son NEXT_AYAH_TAIL kelime) parca ayni ayetin BASINA
+        // geri donuyor ama siradaki ayetin basina da neredeyse ayni iyi (NEXT_AYAH_DELTA) oturuyorsa siradaki ayet: "ألم تر" 58:7 / 58:8,
+        // "يا أيها الذين آمنوا إذا" 58:11 / 58:12, "الذين هم" 107:5 / 107:6, "ولا أنتم عابدون" 109:3 / 109:5, "ثم ل..." 102:7 / 102:8.
+        const val NEXT_AYAH_DELTA = 5.0
+        const val NEXT_AYAH_TAIL = 2
+        const val NEXT_AYAH_BELOW = 90.0
+        // Okuma ara verdikten sonra (ZAMM'da SKIP_LOST_CHUNKS+ kayip parca) zayif (< SKIP_MIN_SCORE) eslesme arada hic okunmamis ayet
+        // birakarak ileri atliyorsa okuma degil: rukûdan kalkarken "سمع الله لمن حمده" → "لن يعبد الله إلا" 58:15 (72.5; okunan son ayet 58:13).
+        const val SKIP_LOST_CHUNKS = 2
+        const val SKIP_MIN_SCORE = 80.0
         // Bekleme sirasinda dua (yatsi 16.11, sabit parca zinciri): selamdan sonraki dua ASR'de "اللهم يا رب العالمين" → selam beklemesinde
         // ("sadece Fatiha") Fatiha 1:2'ye 90.4 ile hizli kilit, duada Fatiha ekranda. Fatiha'da "اللهم" yok: BEKLEME'de kamet / selam
         // beklemesi surerken "اللهم" iceren parca dua sayilir, hizalanmaz. Eski kayitlarda 10 parca etkileniyor, hepsi dua / namaz oncesi ve
@@ -1353,7 +1384,67 @@ class StateMachine(
             }
         }
 
-        var jump: String? = if (fatihaJump) "natural" else if (freshFix) "verified" else null
+        // Siradaki ayet onceligi (bkz. NEXT_AYAH_DELTA)
+        val m1 = match
+        val ls1 = state.lastSurah
+        val la1 = state.lastAyah
+        val lw1 = state.lastWordIndex
+        if (!hold && state.state == NamazState.ZAMM && !lockAbandoned && m1 != null && score < NEXT_AYAH_BELOW &&
+            ls1 != null && la1 != null && lw1 != null && m1.endWordIdx < lw1 &&
+            !fatihaJump && fatihaCand == null && !freshFix
+        ) {
+            val cur = ayahToCorpusRange[Pair(ls1, la1)]
+            val nxt = ayahToCorpusRange[Pair(ls1, la1 + 1)]
+            if (cur != null && nxt != null && m1.startWordIdx in cur.first..(cur.first + 1) &&
+                lw1 >= cur.second - NEXT_AYAH_TAIL
+            ) {
+                val m = aligner.align(cleanText, preferredRange = nxt.first..nxt.second)
+                val ms = scoreTranscription(tokens, m)
+                if (m != null && ms >= max(minConfidence, score - NEXT_AYAH_DELTA) && startsAyah(m)) {
+                    notes += "siradaki ayet: $ls1:${la1 + 1} ${"%.1f".format(ms)} ($ls1:$la1 basi ${"%.1f".format(score)})"
+                    match = m
+                    score = ms
+                }
+            }
+        }
+        // Izler: onceki parcalarin gosterdigi yerlerin devami (bkz. TRAIL_DELTA)
+        var trailFix = false
+        state.trails = state.trails.filter { chunkIndex - it.chunkIndex <= TRAIL_CHUNKS }
+        val trailLost = lockAbandoned || state.state == NamazState.ARA
+        if (state.trails.isNotEmpty() && !hold && (state.state == NamazState.ZAMM || state.state == NamazState.ARA) &&
+            !fatihaJump && fatihaCand == null && !freshFix && wordCount >= MIN_WORD_COUNT_FIRST_LOCK &&
+            (trailLost || match == null || score < TRAIL_WINDOW_BELOW)
+        ) {
+            val base = if (match != null) score else 0.0
+            var bm: AlignmentMatch? = null
+            var bs = 0.0
+            var bestRank = 0.0
+            for (t in state.trails) {
+                val r0 = ayahToCorpusRange[Pair(t.surah, t.ayah)] ?: continue
+                val r1 = ayahToCorpusRange[Pair(t.surah, minOf(t.ayah + TRAIL_AHEAD, surahAyahCounts[t.surah] ?: t.ayah))] ?: continue
+                val m = aligner.align(cleanText, preferredRange = r0.first..r1.second)
+                val ms = scoreTranscription(tokens, m)
+                // Esit yerlerden (en cok TRAIL_GLOBAL_MARGIN fark) takip edilen suredeki: 26:183 "ولا تعثوا في الأرض" = 11:85
+                val rank = ms + (if (t.surah == state.lastSurah) TRAIL_GLOBAL_MARGIN else 0.0)
+                if (m != null && m.endWordIdx > t.endWord && ms >= t.minScore && rank > bestRank) {
+                    bm = m
+                    bs = ms
+                    bestRank = rank
+                }
+            }
+            if (bm != null && (trailLost || bs >= base + TRAIL_MARGIN) && contentWordCount(bm) >= 2) {
+                val gs = scoreTranscription(tokens, aligner.align(cleanText, preferredRange = null))
+                if (bs >= gs - TRAIL_GLOBAL_MARGIN) {
+                    val (s0, a0) = collectVerses(bm.startWordIdx, bm.endWordIdx).first()
+                    notes += "onceki parcalarin diger yeri dogrulandi: $s0:$a0 ${"%.1f".format(bs)} (pencere ${"%.1f".format(base)})"
+                    match = bm
+                    score = bs
+                    trailFix = true
+                }
+            }
+        }
+
+        var jump: String? = if (fatihaJump) "natural" else if (freshFix || trailFix) "verified" else null
         var jumpCandidateMatch: AlignmentMatch? = null  // UI adayi gosterebilsin diye
         var opening = false   // sure basi gecisi (bkz. OPENING_MIN_FUZZY)
         var fresh = false
@@ -1361,7 +1452,7 @@ class StateMachine(
         val shortJump = wordCount == JUMP_SHORT_WORDS && atTransitionPoint(state)
         if (!hold && (state.state == NamazState.FATIHA || state.state == NamazState.ZAMM || state.state == NamazState.ARA) &&
             preferredRange != null && !lockAbandoned && (wordCount >= MIN_WORD_COUNT_FIRST_LOCK || shortJump) &&
-            fatihaCand == null && (match == null || score < JUMP_SEARCH_BELOW)
+            fatihaCand == null && !trailFix && (match == null || score < JUMP_SEARCH_BELOW)
         ) {
             val g = aligner.align(cleanText, preferredRange = null)
             val gs = scoreTranscription(tokens, g)
@@ -1606,6 +1697,7 @@ class StateMachine(
                             surah = gls, ayah = gla, wordIndex = gm.endWordIdx, chunkIndex = chunkIndex,
                         )
                         state.jumpText = cleanText
+                        addTrails(state, cleanText, gm, chunkIndex, TRAIL_MAX_PLACES)
                         jumpCandidateMatch = gm
                         "candidate"
                     }
@@ -1706,6 +1798,14 @@ class StateMachine(
                     chunkIndex - (state.lastNoiseChunk ?: chunkIndex) >= TEKBIR_WEAK_MIN_GAP))
         // Kilitliyken tek basina "(و)الحمد لله" zayif eslesmesi okuma degil — bkz. STOCK_PHRASES
         // FATIHA'da zayif pencere eslesmesi, tum Kuran'da gecis adayi varken okuma degil (bkz. FATIHA_TAIL_CHUNKS alti)
+        // Aradan sonra ayet atlayan zayif eslesme okuma degil (bkz. SKIP_LOST_CHUNKS)
+        val skipWeak = state.state == NamazState.ZAMM && !relock && !opening && jump != "natural" && jump != "verified" &&
+            state.lostChunks >= SKIP_LOST_CHUNKS && score < SKIP_MIN_SCORE &&
+            match.let { m ->
+                val la = state.lastAyah
+                m != null && la != null &&
+                    collectVerses(m.startWordIdx, m.endWordIdx).first().let { (s0, a0) -> s0 == state.lastSurah && a0 > la + 1 }
+            }
         val fatihaCandWeak = state.state == NamazState.FATIHA && jump == "candidate" && match != null &&
             score < minConfidenceFirstLock
         val stockWeak = (state.state == NamazState.FATIHA || state.state == NamazState.ZAMM) && !relock &&
@@ -1715,7 +1815,7 @@ class StateMachine(
         // 6. Skor / kelime yetersizse low_confidence
         // Sure basi gecisi kendi esigiyle (ham hizalama) dogrulandi; sozluk cezali skor esige takilmasin
         if ((score < effectiveThreshold && !opening) || match == null || insufficientWords || pausedWeak || stockWeak ||
-            tekbirWeak || fatihaCandWeak || quietBack
+            tekbirWeak || fatihaCandWeak || quietBack || skipWeak
         ) {
             val where = match?.let { m ->
                 collectVerses(m.startWordIdx, m.endWordIdx).firstOrNull()?.let { (s0, a0) -> " @ $s0:$a0" }
@@ -1732,6 +1832,9 @@ class StateMachine(
                 pausedWeak && score >= effectiveThreshold ->
                     "okuma ara verdi (${state.lostChunks} kayip parca): kisa zayif eslesme ($wordCount kelime, " +
                         "skor ${"%.1f".format(score)}$where < ${"%.0f".format(minConfidenceFirstLock)})"
+                skipWeak && score >= effectiveThreshold ->
+                    "aradan sonra ayet atlayan zayif eslesme (${state.lostChunks} kayip parca, skor " +
+                        "${"%.1f".format(score)}$where < ${"%.0f".format(SKIP_MIN_SCORE)})"
                 quietBack && score >= effectiveThreshold ->
                     "sessizlikten sonra ilerlemeyen kisa eslesme (${state.quietChunks} bos parca, $wordCount kelime, " +
                         "skor ${"%.1f".format(score)}$where)"
@@ -1837,7 +1940,11 @@ class StateMachine(
             val lsBefore = state.lastSurah
             val afterZamm = relock && firstSurah != 1 && state.fatihaRakats >= 1 && lsBefore != null && lsBefore != 1
             val pm = state.pendingMatch
+            fun pendingTrails() {
+                if (relock && firstSurah != 1) addTrails(state, cleanText, match, chunkIndex, TRAIL_RELOCK_PLACES)
+            }
             if (pm == null) {
+                pendingTrails()
                 // Ilk match — pending olarak kaydet
                 val amb = if (hiddenFatiha) null else ambiguity(cleanText, tokens, match, score)
                 state.pendingMatch = PendingMatch(
@@ -1881,6 +1988,7 @@ class StateMachine(
                 }
                 if (!verified) {
                     // Reddedildi, yeni aday
+                    pendingTrails()
                     val oldPending = pm
                     val amb = if (hiddenFatiha) null else ambiguity(cleanText, tokens, match, score)
                     state.pendingMatch = PendingMatch(
@@ -1933,11 +2041,30 @@ class StateMachine(
             state, chunkIndex, match, score, wordCount, stateBefore, jump, rms, transcribedText, withNotes(acceptReason, notes),
             preferredRange, inPreferred, nearSurahEnd, lockAbandoned,
         )
+        if (jump == "natural" || jump == "verified" || (score >= TRAIL_CLEAR_SCORE && wordCount >= MIN_WORD_COUNT_FIRST_LOCK)) {
+            state.trails = emptyList()
+        }
         if (fresh) {
+            addTrails(state, cleanText, match, chunkIndex, TRAIL_MAX_PLACES, skipSelf = true)
             state.freshJump = Pair(chunkIndex, cleanText)
             state.freshJumpPlaces = freshPlaces
         }
         return res
+    }
+
+    /** Eslesmenin esit yerlerini iz olarak ekle (bkz. TRAIL_DELTA) — Python add_trails. */
+    private fun addTrails(
+        state: SessionState, text: String, match: AlignmentMatch, chunkIndex: Int, limit: Int, skipSelf: Boolean = false,
+    ) {
+        val places = aligner.tiedPlaces(text, match, TRAIL_DELTA, limit)
+        if (places.isEmpty()) return
+        val minScore = TRAIL_MIN_SCORES.first { places.size <= it.first }.second
+        state.trails = state.trails + places
+            .filterNot { skipSelf && it.first <= match.endWordIdx && it.last >= match.startWordIdx }
+            .map { r ->
+                val w = index.getWord(r.last)
+                Trail(w.surah, w.ayah, r.last, chunkIndex, minScore)
+            }
     }
 
     /** Eslesmeyi kabul et: durum gecisi, en ileri ayet, bosluk doldurma, son konum (Python commit_match ile birebir). */

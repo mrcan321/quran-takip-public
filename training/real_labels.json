@@ -183,6 +183,13 @@
                   [404.5, 407.0, "tekbir"], [436.5, 438.7, "tekbir"], [485.1, 489.6, "semiallah"], [505.0, 507.4, "tekbir"],
                   [567.7, 573.0, "selam"], [578.1, 584.0, "selam"]],
       "_not": "128.9-142.4: imam Lokman 31:30 yerine kelimesi kelimesine Hac 22:61'i okudu (etiket okunan metin: 22:61). Imam kullanici tarafindan belirtilmedi (her zamanki cami). Dua 590'da basliyor, kayit 601.2'de bitiyor (kesik → etikete alinmadi)"
+    },
+    "namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav": {
+      "date": "2027-01-01", "namaz": "yatsi", "imam": "imam-1", "split": "test",
+      "segments": [{"start": 44.8, "end": 78.8, "surah": 1, "ayahs": [2, 7]}, {"start": 87.1, "end": 220.6, "surah": 58, "ayahs": [7, 10]},
+                   {"start": 273.1, "end": 305.5, "surah": 1, "ayahs": [2, 7]}, {"start": 319.5, "end": 404.5, "surah": 58, "ayahs": [11, 13]}],
+      "phrases": [[240.3, 243.0, "tekbir"]],
+      "_not": "Kayit kametin sonunda basliyor (etikete alinmadi). Imam kullanici tarafindan belirtilmedi (her zamanki cami). 133-173 (58:8) ASR'de bos / bozuk"
     }
   }
 }

@@ -49,7 +49,7 @@ LOWER_BETTER = ("first_wrong", "first_none", "wrong_chunks", "shown_wrong", "sig
                 "hide_latency_median", "hide_latency_max", "hide_missing")
 # Ses surse de bu kadar yeni eslesme yoksa metin kalkar (VoiceActivity.kt TextHold.NO_MATCH_SEC)
 HIDE_NO_MATCH_SEC = 20.0
-HARD_ZERO = ("app_diffs", "kotlin_trace_diffs", "chunk_diffs", "wav_diffs", "golden_diffs", "fixture_failures",
+HARD_ZERO = ("app_diffs", "kotlin_trace_diffs", "align_diffs", "chunk_diffs", "wav_diffs", "golden_diffs", "fixture_failures",
              "glasses_failures", "g2_failures", "meals_failures", "report_failures", "recite_failures")
 
 
@@ -255,7 +255,11 @@ def main():
         results["kotlin"]["kotlin_trace_diffs"] = d
         results["kotlin"]["kotlin_trace_recordings"] = n
         notes += [f"Kotlin/Python iz farki: {e}" for e in ex]
-        print(f"[kotlin] fixture {fx}  iz: {n} kayit, fark {d}", flush=True)
+        # Hizalayici tek tek: butun metinler icin ayni yer ve skor (iz farki kilide yansimayan farklari gostermez)
+        d2, n2, ex = kotlin.align_parity(args.assets, [x[1] for R in (T, S, E) for cfg in R.values() for ch in cfg.values() for x in ch])
+        results["kotlin"]["align_diffs"], results["kotlin"]["align_cases"] = d2, n2
+        notes += [f"Aligner Kotlin/Python farki: {e}" for e in ex]
+        print(f"[kotlin] fixture {fx}  iz: {n} kayit, fark {d}  hizalama: {n2} durum, fark {d2}", flush=True)
         # RakatTracker / EzanTracker: gercek kayitlarda altin dosya; bilesimlerde beklenen rekat / namaz sayisi
         import tempfile
         with tempfile.TemporaryDirectory() as td:

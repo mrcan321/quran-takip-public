@@ -29,7 +29,7 @@ anahtarı (`debug.keystore`) bilerek repoda (Play Store yok; gerekirse değişti
 - `aligner.py`: **ana** — QuranCorpus, trigram index, align_transcription (fuzzy match). Kotlin port'u için referans. `ZERO_WIDTH` normalize eklenmiş.
 - `build_quran_assets.py`: `quran.bin` (3.5 MB) + `meal.bin` (~1 MB, Ali Bulaç meali) üretir. Android asset olarak kullanılır.
 - `build_aligner_fixture.py`: 43 test case üretir, `aligner_test_fixture.json`
-- `build_state_machine_fixture.py`: 44 senaryo × 1047 chunk üretir, `state_machine_fixture.json` (+ referans state machine;
+- `build_state_machine_fixture.py`: 48 senaryo × 1093 chunk üretir, `state_machine_fixture.json` (+ referans state machine;
   fixture telefon varsayılanlarıyla: ilk kilit 70, pencere ±2)
 - `onnx_full_export.py`: NeMo `nvidia/stt_ar_fastconformer_hybrid_large_pcd_v1.0` → ONNX (opset 18, preprocessor+encoder+CTC birleşik)
 - `sp_manual_decoder.py`: SentencePiece manuel decoder (Android'de Java SentencePiece yok, protobuf ile decode)
@@ -87,7 +87,7 @@ Build: GitHub Actions (`.github/workflows/android.yml`) → release APK. Kotlin/
 │   ├── ZikirTracker.kt        — namaz zikirleri karti: tekbir, semiallah, rabbena, selam, namaz sonu duasi (UI, JVM'de test)
 │   ├── DuaProbe.kt            — selamdan sonra son 10 sn'yi ayrica tanima (namaz sonu duasi 5 sn parcalarda bolunuyor; JVM'de test)
 │   ├── RakatTracker.kt        — rekat sayaci + kaba durus (UI; state machine'i etkilemez, JVM'de test)
-│   └── StateMachineTestRunner.kt — 1047 chunk × 44 senaryo test (5-8. = gerçek namaz akışları; 1047/1047; JVM'de)
+│   └── StateMachineTestRunner.kt — 1093 chunk × 48 senaryo test (5-8. = gerçek namaz akışları; 1093/1093; JVM'de)
 ├── data/
 │   ├── MushafData.kt          — tum Kuran listesi: ayet/sure tablolari, liste satirlari, besmele gizleme
 │   ├── AppSettings.kt         — kullanıcı ayarları (SettingsRepository.kt içinde)
@@ -193,7 +193,8 @@ telefona geçmiyordu.
 **Adım 4d: Aligner Kotlin** — çalışıyor, hızı sınırlı
 - `align_transcription` port
 - Runtime slack: `defaultWindowSlack` var (default 2, production için — tuner ile ayarlanabilir)
-- **Optimizasyonlar** — sıkı min_hits (aday sayısı >3000 ise arttır), score-based pruning, window cache
+- **Optimizasyonlar** — üst sınır elemesi (APK #169+, bkz. 43): her pencerenin skor üst sınırı tek bit-parallel LCS taramasıyla (`Fuzzy.LcsScanner`),
+  sınır en iyi skoru geçemiyorsa partial_ratio hesaplanmaz; sonuç Python'la birebir. Eski min_hits sıkıştırması (aday > 3000) kaldırıldı
 - Test: 43 case, saf Kotlin DP ~ RapidFuzz C++'a göre 100-500x yavaş, kabul edildi
 
 **Adım 5: StateMachine Kotlin** ✅ 25/25 bit-perfect
@@ -2150,6 +2151,40 @@ chunk'ların sadece ~%27'si geçer, kilit çok gecikir).
 - Açık: ilk selam "السلام عَليغُم ورحمة الله" tanınmadı (ikincisi tanındı, rekât sayacı 4).
 - `training/real_labels.json` 25 namaz (yeni kayıt train; imamın okuduğu 22:61 bölümü okunan metinle etiketli).
 
+### 43. Yatsı 01.01.2027 (APK #168): 1. rekâtta yanlış sure, sonra 2. rekâta kadar boş ekran — izler + budamasız hizalama (APK build #169+)
+- `data/namaz_yatsi13_kamet_fatiha_mucadele_fatiha_mucadele.wav` (camide telefon, 11 dk 11 sn): kamet sonu 0-20 → Fatiha 45.0-78 → Mücâdele 58:7
+  (87.3) 58:8 (133.4) 58:9 (175.8) 58:10 (200.3-220.5) → rükû → Fatiha 273.3-305 → 58:11 (320) 58:12 (353.4) 58:13 (378.2-404.5) → 3-4. rekât
+  sessiz → selam ~639. Log'da önceki namazın konumu yok.
+- Kullanıcı: "çok yanlışlar ve çok gecikmeler oldu; ilk defa ilk rekâtta ortalarda erkenden kesildi, ikinci rekâta kadar gözlüğe yazı gelmedi".
+  Teşhis (telefon log'u + CI ile aynı model):
+  - Zammın ilk parçası "إن الله يعلم ما في السماوات وما في الأرض" 58:7 ile 5:97'de kelimesi kelimesine aynı (87.3 / 87.3). Telefonda ayrıca aday
+    budaması (> 3000 aday → min_hits artar) ikisini de hiç denemedi → **Hucurât 49:16** (83.7) doğal geçiş. Python'da 5:97 (Mâide).
+  - Sonraki "ثلاثة إلا بأكمله" 58:7'ye 72.5, yanlış pencereye 56-59: fark < `JUMP_MARGIN` 15, geçiş parçası ayet başına oturmadığı için taze
+    geçiş kuralları da tutmadı. Zayıf pencere eşleşmeleri yanlış kilidi ~131. sn'ye kadar tuttu.
+  - 133-173 (58:8) ASR boş / bozuk ("أزبئس") → 20 sn eşleşme yok → metin 151.7'de kalktı, 6 kayıp parça → kilit kaybı.
+  - 180-219'da parçalar 58:9 / 58:10'u gösterdi ama her yeni aday öncekini sildi (58:9 → 5:96 → 3:36 → 58:10 → 2:229) ve zamm'dan sonraki
+    adaylar gizli → **2. rekât Fatiha'sına (277) kadar boş**. 2. rekâtta "يا أيها الذين آمنوا" Mâide 5:1 açılışı sayıldı, 58:12 ancak 375'te.
+- Düzeltmeler (Python ref + app.py + Kotlin birebir):
+  - **İzler** (`TRAIL_*`, `SessionState.trails`, `tied_places` = `scripts/tied_places.py` / `Aligner.tiedPlaces`): taze doğal geçişin eşit yerleri,
+    doğrulanmamış geçiş adayı ve kilit kaybı adayı (eşit yerleriyle) 3 parça hatırlanır. Sonraki parça bir izin devamına (ayeti..+2) izden ileride
+    oturuyorsa (pencereden ≥ 12 iyi, tüm Kuran'dan ≤ 2 kötü, eşik yer sayısına göre 70 / 80 / 90) → doğrulanmış geçiş. Bugün 58:7'ye 101. sn'de.
+    `tied_places` ayrı dosyada: CI hizalama önbelleği `aligner.py` içeriğine bağlı.
+  - **Budamasız hizalama** (sadece Kotlin): üst sınır elemesi (`Fuzzy.LcsScanner`, `QuranIndex.corpusText / trigramHits`) — Python ile birebir ve
+    eskisinden 2 kat hızlı (JVM 86 → 43 ms / hizalama). Python'da bu parça hep doğru yerleri buluyordu; fark ilk kez sonucu değiştirdi.
+  - **Sıradaki ayet önceliği** (`NEXT_AYAH_*`): "ألم تر" 58:7 / 58:8, "الذين هم" 107:5 / 107:6, "ولا أنتم عابدون" 109:3 / 109:5, "ثم ل…" 102:7 / 102:8.
+  - **Aradan sonra ayet atlayan zayıf eşleşme** (`SKIP_*`): rükûda semiallah "لن يعبد الله إلا" → 58:15 (72.5) ekrana geliyordu.
+- Sonuç, bugünkü kayıt (telefonun parçaları): 96. sn 5:97 (5 sn), **101 → 58:7**, 138 → 58:8, 180 → 58:9, 205 → 58:10; 2. rekât 326 → 58:11,
+  356 → 58:12, 395 → 58:13. Eskiden 1. rekâtın tamamı yanlış / boş, 2. rekâtta 50 sn Mâide.
+- Eski kayıtlar (gerçek + dış + sentetik, iki zincir, 12994 parça): izler **0** değişiklik; sıradaki ayet 6, atlayan eşleşme 2 — 8'i de iyileşme
+  (kelime zamanlarıyla kontrol edildi). Zorlama (aynı veri — yeni kayıt dahil — eski → yeni), yanlış kilitli parça rnnt S1 15 → 9, S3 15 → 9,
+  S4 79 → 58, S5 71 → 47; hibrit S1 15 → 5, S3 15 → 5, S4 87 → 45, S5 73 → 26; kilitlenen bölüm hibrit S4 681 → 685, S5 691 → 697. Eski kayıtlardan
+  değişen 8'i de iyileşme (yanlış ya da gecikme artan yok). Fixture senaryo 45-48 → **48 × 1093**.
+  - Eşit izlerden **takip edilen suredeki** seçilir: ilk hâli gürültü testinde sabah 6'da 26:183 yerine 11:85'e geçmişti ("ولا تعثوا في الأرض").
+- Denenmeyen / alınmayan: eşit geçişi ilk parçada hiç göstermemek (5:97'nin 5 sn'si) — doğru olan eşit geçişleri de (ör. 25:39 / 14:46) bir parça
+  geciktirir. 20 sn kuralını uzatmak: vaazda metin daha uzun asılı kalır.
+- Açık: 138-173 arası 58:8'in ASR'si boş (metin 158'de kalkar, 173'te döner); selam "لا عليكم" tanınmadı (hibritte rekât sayacı sonda SELAM demiyor).
+- `training/real_labels.json` 26 namaz (yeni kayıt **test**, 4'te 1 kuralı).
+
 ---
 
 ## Bilinen kritik detaylar (kolay unutulan)
@@ -2219,6 +2254,11 @@ Zamm'dan sonra kilit kaybı adayı   ← fatiha_rakats >= 1, son kilit zamm (≠
 CONFLICT_CONCAT_MARGIN/MIN_CONCAT = 10/60   ← Fatiha sonunda geçiş adayı + ayet ortasına doğal geçiş: birleşik metin aday yerinde ≥60 ve
   yeni yerde <10 iyi → aday (bkz. 41)
 NEAR_TIE_MARGIN=0.5   ← ZAMM'da tüm Kuran'daki en iyi yer başka yerdeyken aynı metin kalınan yerin 1-2 ayet gerisinde ≤0.5 düşük → orası (bkz. 42)
+TRAIL_DELTA=3, TRAIL_MAX_PLACES/RELOCK_PLACES=40/8, TRAIL_CHUNKS=3, TRAIL_AHEAD=2, TRAIL_MARGIN=12, TRAIL_GLOBAL_MARGIN=2,
+  TRAIL_MIN_SCORES=(≤4 yer 70, ≤12 yer 80, ≤40 yer 90)   ← izler: seçilmeyen eşit yer / doğrulanmayan aday 3 parça hatırlanır, devamına oturan
+  parça (pencereden ≥12 iyi; kilit kaybında şart yok) oraya geçirir (bkz. 43)
+NEXT_AYAH_DELTA/TAIL = 5/2   ← ayet sonuna gelinmişken aynı ayetin başına dönen parça sıradaki ayetin başına da oturuyorsa sıradaki (bkz. 43)
+SKIP_LOST_CHUNKS/SKIP_MIN_SCORE = 2/80   ← ZAMM'da ≥2 kayıp parçadan sonra arada ayet atlayan zayıf eşleşme red (bkz. 43)
 quiet_chunks ≥ 2   ← art arda 2 boş / sessiz parçadan sonra ilerlemeyen kısa (<3 kelime) eşleşme ZAMM'da devam değil (bkz. 42)
 DUA_WORD="اللهم"   ← BEKLEME'de kamet / selam beklemesinde "اللهم" içeren parça dua, hizalanmaz (bkz. 42)
 CONTINUE_FAR/TIE_MARGIN = 40/0.5   ← Fatiha sonunda eşit eşleşmede son zamm'ın suresinde kalınan yer..+40 ayetteki ayet başı (bkz. 37)
@@ -2258,7 +2298,8 @@ States: BEKLEME, FATIHA, ZAMM, ARA
 `aligner.py`'de parametre var ama fonksiyon gövdesinde **kullanılmıyor** (yorum: "geriye uyumluluk"). Bu yüzden Kotlin'de eklenmedi — doğru port.
 
 ### Aligner test fixture'da hoşgörü
-- 43 case, ~11 tanesi Python'dan sayısal fark (start/end_idx). Sebep: Kotlin'de agresif min_hits sıkıştırma (aday >3000 ise min_hits artar) ve score-based pruning. Expansion ikisinde de ±2.
+- 43 case'in 2'si son kelimede 1 farklı (fixture ±5 pencereyle, Kotlin testi ±2 ile). Aday budaması APK #169'da kalktı: aynı ayarla Kotlin = Python
+  (901 rastgele gerçek metinde — tüm Kuran, pencereli, hariç aralıklı — fark 0; test kapısında `align_diffs`, 180 durum, 0 olmalı).
 - Bu KABUL EDİLDİ. Fixture doğrulama optimizasyon açıkken yapılıyor.
 
 ### Korpus normalized = imla'i (rasm_map)
@@ -2524,7 +2565,7 @@ Log'da kritik satırlar:
   gecikme=Xms t=Xs) txt='...'` — gerekçe: kabul/red nedeni + pencere, geçiş araması, ikinci yer farkı (bkz. açık sorun 12)
 - `MainViewModel: [rekat] t=203.6s 2. rekat (Fatiha)` — rekât sayacı olayları
 - `MainViewModel: [g2] eklenti baglandi` — G2 gözlük köprüsü (bkz. "Even Realities G2 gözlük")
-- `Aligner:   candidate=X, min_hits=X`
+- `Aligner: align 42ms: n=9, baslangic=X, olculen=X, best=87.3 @ A-B` (olculen: üst sınırı geçip tam ölçülen pencere)
 - `Aligner: align: n=X, candidates=X, windows=X, max_combos=X`
 - `Aligner: align bitti Xms, best=X.X @ Y-Z`
 

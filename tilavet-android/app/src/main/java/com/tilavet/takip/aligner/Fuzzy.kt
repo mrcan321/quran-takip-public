@@ -233,6 +233,71 @@ object Fuzzy {
         return 1.0 - (dist.toDouble() / maximum)
     }
 
+    /**
+     * LCS(metin, pencere) — pencere karakterleri parca parca verilir ([feed]), her an o ana kadarki LCS okunur ([lcs]).
+     * Aligner ayni baslangicin tum pencere boylarini tek taramada olcer (ust sinir elemesi).
+     */
+    class LcsScanner(query: String) {
+        private val len = query.length
+        private val blocks = (len + 63) ushr 6
+        private val masks = HashMap<Char, LongArray>()
+        // Arap blogu (0600-06FF) ve bosluk icin dogrudan tablo; digerleri haritadan
+        private val table = arrayOfNulls<LongArray>(0x100)
+        private val space: LongArray?
+        private val s = LongArray(maxOf(1, blocks))
+
+        init {
+            for (i in 0 until len) {
+                val m = masks.getOrPut(query[i]) { LongArray(blocks) }
+                m[i ushr 6] = m[i ushr 6] or (1L shl (i and 63))
+            }
+            for ((ch, m) in masks) if (ch.code in 0x600..0x6FF) table[ch.code - 0x600] = m
+            space = masks[' ']
+        }
+
+        fun reset() = java.util.Arrays.fill(s, -1L)
+
+        fun feed(chars: CharArray, from: Int, to: Int) {
+            if (blocks == 1) {
+                var sw = s[0]
+                for (j in from until to) {
+                    val m = maskOf(chars[j]) ?: continue
+                    val u = sw and m[0]
+                    sw = (sw + u) or (sw and m[0].inv())
+                }
+                s[0] = sw
+                return
+            }
+            for (j in from until to) {
+                val m = maskOf(chars[j]) ?: continue
+                var carry = 0L
+                for (w in 0 until blocks) {
+                    val sw = s[w]
+                    val u = sw and m[w]
+                    val sum = sw + u + carry
+                    carry = ((sw and u) or ((sw or u) and sum.inv())) ushr 63
+                    s[w] = sum or (sw and m[w].inv())
+                }
+            }
+        }
+
+        private fun maskOf(ch: Char): LongArray? {
+            val k = ch.code - 0x600
+            return if (k in 0..0xFF) table[k] else if (ch == ' ') space else masks[ch]
+        }
+
+        fun lcs(): Int {
+            var ones = 0
+            val lastBits = len and 63
+            for (w in 0 until blocks) {
+                var v = s[w]
+                if (w == blocks - 1 && lastBits != 0) v = v and ((1L shl lastBits) - 1)
+                ones += java.lang.Long.bitCount(v)
+            }
+            return len - ones
+        }
+    }
+
     // ============================================================
     // ratio (Indel similarity)
     // ============================================================

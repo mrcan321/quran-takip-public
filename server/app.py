@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from aligner import (
     QuranCorpus, align_transcription, normalize_arabic,
 )
+from tied_places import tied_places
 
 # ============================================================
 # CLI argparse
@@ -331,6 +332,8 @@ class SessionState:
     fresh_jump: Optional[Tuple[int, str]] = None
     # Taze gecis parcasi Kuran'da birden cok yerde esit miydi — bkz. FRESH_TIE_MARGIN
     fresh_jump_places: list = field(default_factory=list)
+    # Izler: secilmeyen / dogrulanmamis yerler [(sure, ayet, son kelime, parca, en dusuk skor)] (bkz. TRAIL_DELTA)
+    trails: list = field(default_factory=list)
     # Son kabul edilen eslesmenin parca indeksi — bkz. TILAVET_END_NAMAZ_GAP
     last_match_chunk: Optional[int] = None
     # Son saglam (>= MIN_WORD_COUNT_FIRST_LOCK kelime, >= ilk kilit esigi) eslesmenin parca indeksi — bkz. FATIHA_MIN_GAP_CHUNKS
@@ -1012,6 +1015,37 @@ CONFLICT_MIN_CONCAT = 60.0
 # ekranda. Simdi bir onceki ayet 31:29 (ayni ifade), sonraki parca pencerede 31:29'da kalir, 31:31 okununca gecer. Eski kayitlarda
 # (gercek + dis + sentetik, iki zincir, 12750 parca) hicbir karar degismiyor.
 NEAR_TIE_MARGIN = 0.5
+# Izler (yatsi 01.01.2027): secilmeyen / dogrulanmamis yerler birkac parca hatirlanir, sonraki parca oralardan birinin devamina
+# oturuyorsa gecilir. 1. rekat zammi Mucadele 58:7 "إن الله يعلم ما في السماوات وما في الأرض" 5:97'de de birebir (telefonda budanmis
+# aramada 49:16) → yanlis yere dogal gecis; sonraki "ثلاثة إلا بأكمله" 58:7'ye 72.5, pencereye 59.3 (fark < JUMP_MARGIN, gecis
+# parcasi ayet basina oturmadigindan taze gecis kurallari da tutmadi) → 35 sn yanlis sure, kilit kaybi, 2. rekata kadar ekran bos.
+# Iz kaynaklari: (a) Fatiha sonundaki taze dogal gecisin esit yerleri (tied_places), (b) kilitliyken dogrulanmayan gecis adayi,
+# (c) kilit kaybinda dogrulanmayan (Fatiha disi) aday — (c) art arda gelen bozuk parcalarda her yeni adayin oncekini silmesine
+# karsi (ayni kayit: 58:9 / 5:96 / 3:36 / 58:10 adaylari hic dogrulanmadi).
+# Sonraki TRAIL_CHUNKS parcada >= 3 kelimelik metin her izin devamina (ayeti .. +TRAIL_AHEAD) hizalanir; izden ILERIDE bitiyor,
+# pencereden TRAIL_MARGIN iyi (kilit kaybinda sart yok), izin esigini (TRAIL_MIN_SCORES: esit yer ne kadar coksa o kadar yuksek)
+# geciyor ve tum Kuran'daki en iyi yerden en cok TRAIL_GLOBAL_MARGIN kotu ise dogrulanmis gecis sayilir.
+# Eski kayitlar (gercek + dis + sentetik, iki zincir, 12994 parca): hicbir karar degismiyor.
+TRAIL_DELTA = 3.0              # esit sayilan yerler: ham hizalama skoru farki
+TRAIL_MAX_PLACES = 40          # gecis / gecis adayinda en cok esit yer (coksa ifade ozel degil)
+TRAIL_RELOCK_PLACES = 8        # kilit kaybi adayinda
+TRAIL_CHUNKS = 3
+TRAIL_AHEAD = 2
+TRAIL_MARGIN = 12.0
+TRAIL_GLOBAL_MARGIN = 2.0
+TRAIL_WINDOW_BELOW = 90.0      # pencere eslesmesi bundan iyiyse bakilmaz
+TRAIL_CLEAR_SCORE = 80.0       # saglam eslesme (>= 3 kelime) izleri siler
+TRAIL_MIN_SCORES = ((4, 70.0), (12, 80.0), (TRAIL_MAX_PLACES, 90.0))   # (esit yer sayisi, en dusuk skor)
+# Siradaki ayet onceligi (yatsi 01.01.2027): okunan ayetin sonuna gelinmisken (son NEXT_AYAH_TAIL kelime) parca ayni ayetin BASINA
+# geri donuyor ama siradaki ayetin basina da neredeyse ayni iyi (NEXT_AYAH_DELTA) oturuyorsa siradaki ayet: "ألم تر" 58:7 / 58:8,
+# "يا أيها الذين آمنوا إذا" 58:11 / 58:12, "الذين هم" 107:5 / 107:6, "ولا أنتم عابدون" 109:3 / 109:5, "ثم ل..." 102:7 / 102:8.
+NEXT_AYAH_DELTA = 5.0
+NEXT_AYAH_TAIL = 2
+NEXT_AYAH_BELOW = 90.0
+# Okuma ara verdikten sonra (ZAMM'da SKIP_LOST_CHUNKS+ kayip parca) zayif (< SKIP_MIN_SCORE) eslesme arada hic okunmamis ayet
+# birakarak ileri atliyorsa okuma degil: rukûdan kalkarken "سمع الله لمن حمده" → "لن يعبد الله إلا" 58:15 (72.5; okunan son ayet 58:13).
+SKIP_LOST_CHUNKS = 2
+SKIP_MIN_SCORE = 80.0
 # Bekleme sirasinda dua (yatsi 16.11, sabit parca zinciri): selamdan sonraki dua ASR'de "اللهم يا رب العالمين" → selam beklemesinde
 # ("sadece Fatiha") Fatiha 1:2'ye 90.4 ile hizli kilit, duada Fatiha ekranda. Fatiha'da "اللهم" yok: BEKLEME'de kamet / selam
 # beklemesi surerken "اللهم" iceren parca dua sayilir, hizalanmaz. Eski kayitlarda 10 parca etkileniyor, hepsi dua / namaz oncesi ve
@@ -1276,6 +1310,17 @@ def opening_preference(text):
         if sc > best_s:
             best, best_s, best_d = m, sc, d
     return best, best_s, best_d
+
+
+def add_trails(state: SessionState, text: str, match, chunk_index: int, limit: int, skip_self: bool = False):
+    """Eslesmenin esit yerlerini iz olarak ekle (bkz. TRAIL_DELTA)."""
+    places = tied_places(text, match, CORPUS, TRAIL_DELTA, limit)
+    for start, end in places:
+        if skip_self and start <= match.end_word_idx and end >= match.start_word_idx:
+            continue
+        w = CORPUS.words[end]
+        min_score = next(s for n, s in TRAIL_MIN_SCORES if len(places) <= n)
+        state.trails.append((w.surah, w.ayah, end, chunk_index, min_score))
 
 
 def early_fatiha(state: SessionState, chunk_index: int, fatiha_ayah: int) -> bool:
@@ -1740,8 +1785,45 @@ def _process_chunk_core(audio_np, chunk_index, state: SessionState, chunk_start_
                     fresh_fix = True
                     result["fresh_jump_fix"] = True
 
+    # Siradaki ayet onceligi (bkz. NEXT_AYAH_DELTA)
+    if (not hold and state.state == NamazState.ZAMM and not lock_abandoned and match and score < NEXT_AYAH_BELOW
+            and state.last_ayah and state.last_word_index is not None and match.end_word_idx < state.last_word_index
+            and not fatiha_jump and fatiha_cand is None and not fresh_fix):
+        cur = AYAH_TO_CORPUS_RANGE[(state.last_surah, state.last_ayah)]
+        nxt = AYAH_TO_CORPUS_RANGE.get((state.last_surah, state.last_ayah + 1))
+        if nxt and cur[0] <= match.start_word_idx <= cur[0] + 1 and state.last_word_index >= cur[1] - NEXT_AYAH_TAIL:
+            m = align_transcription(text, CORPUS, preferred_range=nxt, preferred_bonus=PREFERRED_BONUS)
+            ms, md = score_transcription(text, m)
+            if m and ms >= max(MIN_CONFIDENCE, score - NEXT_AYAH_DELTA) and starts_ayah(m):
+                match, score, score_details = m, ms, md
+                result["next_ayah"] = True
+    # Izler: onceki parcalarin gosterdigi yerlerin devami (bkz. TRAIL_DELTA)
+    trail_fix = False
+    state.trails = [t for t in state.trails if chunk_index - t[3] <= TRAIL_CHUNKS]
+    trail_lost = lock_abandoned or state.state == NamazState.ARA
+    if (state.trails and not hold and state.state in (NamazState.ZAMM, NamazState.ARA) and not fatiha_jump
+            and fatiha_cand is None and not fresh_fix and word_count >= MIN_WORD_COUNT_FIRST_LOCK
+            and (trail_lost or not match or score < TRAIL_WINDOW_BELOW)):
+        base = score if match else 0.0
+        bm, bs, bd, br = None, 0.0, None, 0.0
+        for ts, ta, tend, _tc, tmin in state.trails:
+            w = (AYAH_TO_CORPUS_RANGE[(ts, ta)][0],
+                 AYAH_TO_CORPUS_RANGE[(ts, min(ta + TRAIL_AHEAD, SURAH_AYAH_COUNTS[ts]))][1])
+            m = align_transcription(text, CORPUS, preferred_range=w, preferred_bonus=PREFERRED_BONUS)
+            ms, md = score_transcription(text, m)
+            # Esit yerlerden (en cok TRAIL_GLOBAL_MARGIN fark) takip edilen suredeki: 26:183 "ولا تعثوا في الأرض" = 11:85
+            rank = ms + (TRAIL_GLOBAL_MARGIN if ts == state.last_surah else 0.0)
+            if m and m.end_word_idx > tend and ms >= tmin and rank > br:
+                bm, bs, bd, br = m, ms, md, rank
+        if bm and (trail_lost or bs >= base + TRAIL_MARGIN) and content_word_count(bm) >= 2:
+            g = align_transcription(text, CORPUS, preferred_range=None, preferred_bonus=PREFERRED_BONUS)
+            if bs >= score_transcription(text, g)[0] - TRAIL_GLOBAL_MARGIN:
+                match, score, score_details = bm, bs, bd
+                trail_fix = True
+                result["trail_fix"] = True
+
     jump = "natural" if fatiha_jump else None  # "natural" | "verified" (gecildi) | "candidate" (aday)
-    if fresh_fix:
+    if fresh_fix or trail_fix:
         jump = "verified"
         result["jump"] = jump
     opening = False   # sure basi gecisi (bkz. OPENING_MIN_FUZZY)
@@ -1750,7 +1832,7 @@ def _process_chunk_core(audio_np, chunk_index, state: SessionState, chunk_start_
     short_jump = word_count == JUMP_SHORT_WORDS and at_transition_point(state)
     if (not hold and state.state in (NamazState.FATIHA, NamazState.ZAMM, NamazState.ARA) and preferred_range
             and not lock_abandoned and (word_count >= MIN_WORD_COUNT_FIRST_LOCK or short_jump)
-            and fatiha_cand is None and (not match or score < JUMP_SEARCH_BELOW)):
+            and fatiha_cand is None and not trail_fix and (not match or score < JUMP_SEARCH_BELOW)):
         g = align_transcription(text, CORPUS, preferred_range=None, preferred_bonus=PREFERRED_BONUS)
         gs, g_details = score_transcription(text, g)
         base = score if match else 0.0
@@ -1903,6 +1985,7 @@ def _process_chunk_core(audio_np, chunk_index, state: SessionState, chunk_start_
                 jump = "candidate"
                 state.jump_candidate = PendingMatch(surah=gls, ayah=gla, word_index=g.end_word_idx,
                                                     chunk_index=chunk_index)
+                add_trails(state, text, g, chunk_index, TRAIL_MAX_PLACES)
                 state.jump_text = text
             if jump not in ("candidate", "dhikr"):
                 match, score, score_details = g, gs, g_details
@@ -1984,15 +2067,25 @@ def _process_chunk_core(audio_np, chunk_index, state: SessionState, chunk_start_
                   and score < MIN_CONFIDENCE_FIRST_LOCK
                   and tuple(t for t in (bare_token(w) for w in text.split()) if t) in STOCK_PHRASES)
 
+    # Aradan sonra ayet atlayan zayif eslesme okuma degil (bkz. SKIP_LOST_CHUNKS)
+    skip_weak = False
+    if (state.state == NamazState.ZAMM and not relock and not opening and jump not in ("natural", "verified") and match
+            and state.lost_chunks >= SKIP_LOST_CHUNKS and score < SKIP_MIN_SCORE and state.last_ayah is not None):
+        kfs, kfa = collect_verses(match.start_word_idx, match.end_word_idx)[0]
+        skip_weak = kfs == state.last_surah and kfa > state.last_ayah + 1
+
     # FATIHA'da zayif pencere eslesmesi, tum Kuran'da gecis adayi varken okuma degil (bkz. FATIHA_TAIL_CHUNKS alti)
     fatiha_cand_weak = (state.state == NamazState.FATIHA and jump == "candidate" and match is not None
                         and score < MIN_CONFIDENCE_FIRST_LOCK)
 
     # Sure basi gecisi kendi esigiyle (ham hizalama) dogrulandi; sozluk cezali skor esige takilmasin
     if (score < effective_threshold and not opening) or not match or insufficient_words or paused_weak or stock_weak \
-            or tekbir_weak or fatiha_cand_weak or quiet_back:
+            or tekbir_weak or fatiha_cand_weak or quiet_back or skip_weak:
         result["status"] = "low_confidence"
-        if quiet_back and score >= effective_threshold and not (tekbir_weak or stock_weak or insufficient_words or paused_weak):
+        if skip_weak and score >= effective_threshold and not (tekbir_weak or stock_weak or insufficient_words or paused_weak):
+            result["reason"] = (f"aradan sonra ayet atlayan zayif eslesme ({state.lost_chunks} kayip parca, skor {score:.1f} < "
+                                f"{SKIP_MIN_SCORE})")
+        elif quiet_back and score >= effective_threshold and not (tekbir_weak or stock_weak or insufficient_words or paused_weak):
             result["reason"] = (f"sessizlikten sonra ilerlemeyen kisa eslesme ({state.quiet_chunks} bos parca, {word_count} kelime, "
                                 f"skor {score:.1f})")
         elif tekbir_weak and score >= effective_threshold and not stock_weak:
@@ -2064,6 +2157,8 @@ def _process_chunk_core(audio_np, chunk_index, state: SessionState, chunk_start_
                                 f"{last_surah}:{last_ayah} (skor {score}), dogrulama bekleniyor")
             result["pending_surah"] = last_surah
             result["pending_ayah"] = last_ayah
+            if relock and first_surah != 1:
+                add_trails(state, text, match, chunk_index, TRAIL_RELOCK_PLACES)
             result["state"] = state.state.value
             mark_pending_hidden(state, result, text, match, score, relock, first_surah)
             timings["total"] = time.time() - t_start
@@ -2091,6 +2186,8 @@ def _process_chunk_core(audio_np, chunk_index, state: SessionState, chunk_start_
                                     f"{last_surah}:{last_ayah} (skor {score})")
                 result["pending_surah"] = last_surah
                 result["pending_ayah"] = last_ayah
+                if relock and first_surah != 1:
+                    add_trails(state, text, match, chunk_index, TRAIL_RELOCK_PLACES)
                 result["state"] = state.state.value
                 mark_pending_hidden(state, result, text, match, score, relock, first_surah)
                 timings["total"] = time.time() - t_start
@@ -2098,7 +2195,10 @@ def _process_chunk_core(audio_np, chunk_index, state: SessionState, chunk_start_
                 return result
 
     _commit_match(state, match, score, jump, result)
+    if jump in ("natural", "verified") or (score >= TRAIL_CLEAR_SCORE and word_count >= MIN_WORD_COUNT_FIRST_LOCK):
+        state.trails = []
     if fresh:
+        add_trails(state, text, match, chunk_index, TRAIL_MAX_PLACES, skip_self=True)
         state.fresh_jump = (chunk_index, text)
         state.fresh_jump_places = fresh_places
 

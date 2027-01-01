@@ -3,13 +3,10 @@ package com.tilavet.takip.aligner
 import android.util.Log
 
 /**
- * Kuran metni hizalama — aligner.py.align_transcription Kotlin port'u.
+ * Kuran metni hizalama — aligner.py align_transcription Kotlin port'u: ayni aday kurali, ayni tarama sirasi, ayni sonuc.
  *
- * OPTIMIZE EDILMIS VERSIYON (Adim 4d hotfix):
- *   1. Daha aktif min_hits — saf Python ratio'ya guvenmiyoruz, daha siki ele
- *   2. Window string caching — ayni (start, len) icin tek hesap
- *   3. Early exit threshold dusuruldu (98 -> 95) hiz icin
- *   4. Score-based pruning: dusuk skorlarda erken atla
+ * Hiz: her pencerenin skorunun ust siniri tek bir bit-parallel LCS taramasiyla bulunur (Fuzzy.LcsScanner, string
+ * uretmeden); sinir en iyi skoru gecemiyorsa partial_ratio / token_sort_ratio hic hesaplanmaz. Sonuc tam taramayla birebir.
  */
 class Aligner(private val index: QuranIndex) {
 
@@ -36,7 +33,12 @@ class Aligner(private val index: QuranIndex) {
         const val EARLY_EXIT_SCORE = 98.0  // Python ile birebir
         const val PARTIAL_WEIGHT = 0.6
         const val SORT_WEIGHT = 0.4
+        /** Ust sinir elemesinde kayan nokta payi. */
+        private const val BOUND_EPS = 1e-6
+        /** Alt sinir icin once olculen pencere sayisi. */
+        private const val TOP_BOUNDS = 40
 
+        private val WHITESPACE = Regex("\\s+")
         private val BISMILLAH_TOKENS = setOf("بسم", "الله", "الرحمن", "الرحيم")
     }
 
@@ -65,6 +67,15 @@ class Aligner(private val index: QuranIndex) {
         return r
     }
 
+    /** Son metnin trigram sayaclari: ayni parca farkli pencerelerde (kilit penceresi, Fatiha, tum Kuran, izler) hizalaniyor. */
+    @Volatile
+    private var lastHits: Pair<String, IntArray>? = null
+
+    private fun trigramHits(joined: String, tokens: List<String>): IntArray {
+        lastHits?.let { if (it.first == joined) return it.second }
+        return index.trigramHits(tokens).also { lastHits = joined to it }
+    }
+
     private fun alignUncached(
         transcription: String,
         preferredRange: IntRange?,
@@ -75,7 +86,7 @@ class Aligner(private val index: QuranIndex) {
         val tStart = System.nanoTime()
 
         // 1. Tokenize ve normalize
-        val recitedTokens = transcription.split(Regex("\\s+"))
+        val recitedTokens = transcription.split(WHITESPACE)
             .map { Normalizer.normalize(it) }
             .filter { it.isNotEmpty() }
 
@@ -92,127 +103,174 @@ class Aligner(private val index: QuranIndex) {
         val n = processedTokens.size
         val corpusSize = index.wordCount
 
-        // 4. Aday pozisyonları bul.
-        // Strateji: Çok aday varsa cok yavas oluyor.
-        // (aday * windows * 2 fuzzy çağrı). 3000 aday * 11 window * 2 = 66K fuzzy.
-        // Bu telefonda ~30sn surer, kabul edilemez.
-        // Cözüm: min_hits'i adaylar 3000'in altına inene kadar arttır.
-        // Eger cok sikistirsak match'i kaybedebiliriz, ama aligner score >= 40 bulamazsa
-        // None doner, app pratikte zaten reddederdi.
-        val initialHits = maxOf(2, n / 2)
-        var currentMinHits = initialHits
-        var candidatePositions = index.findCandidatePositions(
-            processedTokens, minHits = currentMinHits, positionFilter = preferredRange,
-        )
+        // 4. Aday pozisyonları bul (Python find_candidate_positions ile birebir): her kelimede en az max(2, n/2) farkli
+        // sorgu trigrami; hic yoksa 1. Eskiden adaylar 3000'i asinca esik yukseltiliyordu (telefonda saf DP cok yavasti) →
+        // sik kelimeli metinlerde dogru yer hic denenmiyordu: yatsi 01.01 "إن الله يعلم ما في السماوات وما في" 5:97 / 58:7
+        // (87.3) yerine 49:16 (83.7). Ust sinir elemesi (asagida) sayesinde artik gerek yok.
+        val lo = maxOf(0, preferredRange?.first ?: 0)
+        val hi = minOf(corpusSize - 1, preferredRange?.last ?: (corpusSize - 1))
+        if (hi < lo) return null
+        val hits = trigramHits(recitedJoined, processedTokens)
+        val desiredHits = maxOf(2, n / 2)
+        var minHits = desiredHits
+        if ((lo..hi).none { hits[it] >= minHits }) minHits = 1
 
-        // Eger cok aday varsa min_hits'i arttir (her zaman aktif — test sonucu kanitladi).
-        // 3000+ aday hem cok yavas hem de neredeyse her zaman gercek match'i de iceriyor.
-        while (candidatePositions.size > 3000 && currentMinHits < n) {
-            currentMinHits++
-            val tighter = index.findCandidatePositions(
-                processedTokens, minHits = currentMinHits, positionFilter = preferredRange,
-            )
-            if (tighter.isEmpty()) {
-                currentMinHits--
-                break
-            }
-            candidatePositions = tighter
-        }
-
-        // Hic aday yoksa min_hits=1 ile son sans
-        if (candidatePositions.isEmpty()) {
-            candidatePositions = index.findCandidatePositions(
-                processedTokens, minHits = 1, positionFilter = preferredRange,
-            )
-            currentMinHits = 1
-        }
-
-        Log.d(TAG, "  candidate=${candidatePositions.size}, min_hits=$currentMinHits")
-
-        if (candidatePositions.isEmpty()) return null
-
-        // 5. ±N expansion — Python ile birebir.
-        // Trigram lookup tam başlangıç pozisyonunu yakalamayabilir, ±2 ile şans veriyoruz.
-        // Performans test'te gosterdi ki burayi kapatmak doğruluğu bozuyor.
-        val expansionRange = -2..2
-        val expandedStarts = HashSet<Int>(candidatePositions.size * 5)
-        for (pos in candidatePositions) {
-            for (offset in expansionRange) {
-                val s = pos + offset
-                if (s !in 0 until corpusSize) continue
-                if (preferredRange != null && s !in preferredRange) continue
-                if (excludeRange != null && s in excludeRange) continue
-                expandedStarts.add(s)
+        // 5. ±2 genisleme — trigram tam baslangic kelimesini yakalamayabilir
+        val isStart = BooleanArray(hi - lo + 1)
+        var candidateCount = 0
+        for (p in lo..hi) {
+            if (hits[p] < minHits) continue
+            for (s in maxOf(lo, p - 2)..minOf(hi, p + 2)) {
+                if (isStart[s - lo] || (excludeRange != null && s in excludeRange)) continue
+                isStart[s - lo] = true
+                candidateCount++
             }
         }
+        if (candidateCount == 0) return null
+        val starts = IntArray(candidateCount)
+        var c = 0
+        for (s in lo..hi) if (isStart[s - lo]) starts[c++] = s
 
-        if (expandedStarts.isEmpty()) return null
+        // 6. Ust sinir: LCS(metin, pencere) tek gecişte (bit-parallel, string uretmeden; ayni baslangicin tum pencere
+        // boylari ayni taramada). partial_ratio hicbir alt pencerede 200·L / (m + L)'yi gecemez (m: kisa metnin boyu, L: tum
+        // pencereyle LCS), token_sort_ratio en fazla 100 → bu sinir en iyi skoru gecemiyorsa pencere hic olculmez. Sonuc
+        // tam tarama (aligner.py) ile birebir ayni.
+        val minWindow = maxOf(1, n - effectiveWindowSlack)
+        val sizes = n + effectiveWindowSlack - minWindow + 1
+        val text = index.corpusText
+        val bounds = DoubleArray(candidateCount * sizes) { -1.0 }   // pencere yok / aralik disi: -1
+        val scanner = Fuzzy.LcsScanner(recitedJoined)
+        for (k in 0 until candidateCount) {
+            val i = starts[k]
+            scanner.reset()
+            var from = text.offsets[i]
+            for (z in 0 until sizes) {
+                val end = i + minWindow + z - 1          // pencerenin son kelimesi
+                if (end > hi) break
+                if (excludeRange != null && i <= excludeRange.last && end >= excludeRange.first) break
+                val to = text.offsets[end + 1] - 1       // son bosluk haric
+                scanner.feed(text.chars, from, to)
+                from = to
+                val l = scanner.lcs()
+                val m = minOf(recitedJoined.length, to - text.offsets[i])
+                bounds[k * sizes + z] = PARTIAL_WEIGHT * (200.0 * l / (m + l)) + BOUND_EPS
+            }
+        }
 
-        val sortedStarts = expandedStarts.toIntArray().also { it.sort() }
+        // 7. Alt sinir: siniri en yuksek birkac pencerenin gercek skoru (EARLY_EXIT_SCORE ile sinirli — ilk >= 98 pencere sirayla
+        // bulunmali)
+        var floor = -1.0
+        for (b in topBounds(bounds)) {
+            val k = b / sizes
+            val win = text.window(starts[k], minWindow + b % sizes)
+            val raw = PARTIAL_WEIGHT * Fuzzy.partialRatio(recitedJoined, win) + SORT_WEIGHT * Fuzzy.tokenSortRatio(recitedJoined, win)
+            if (raw > floor) floor = raw
+        }
+        floor = minOf(floor, EARLY_EXIT_SCORE)
 
-        // 6. Fuzzy match — pencere boyutu × aday başlangıç
-        val candidateCount = sortedStarts.size
-        Log.d(TAG, "align: n=$n, candidates=$candidateCount, " +
-                "windows=${effectiveWindowSlack * 2 + 1}, " +
-                "max_combos=${candidateCount * (effectiveWindowSlack * 2 + 1)}")
-
-        // Window cache: (start, length) -> normalized string
-        // Buyuk corpus icin once tum benzersiz (start, len) kombinasyonlari icin
-        // joinNormalized hesaplamayi optimize et
-        val windowCache = HashMap<Long, String>()
-
+        // 8. Python sirasiyla (pencere boyu, baslangic) — esitlikte ilk, >= 98'de hemen
         var bestScore = -1.0
         var bestStart = 0
         var bestEnd = 0
-
-        val minWindowSize = maxOf(1, n - effectiveWindowSlack)
-        val maxWindowSize = n + effectiveWindowSlack
-
-        for (windowSize in minWindowSize..maxWindowSize) {
-            if (windowSize > corpusSize) continue
-            val maxStart = corpusSize - windowSize
-
-            for (i in sortedStarts) {
-                if (i > maxStart) continue
-                if (preferredRange != null && i + windowSize - 1 > preferredRange.last) continue
-                if (excludeRange != null && i <= excludeRange.last && i + windowSize - 1 >= excludeRange.first) continue
-
-                // Window string'i cache'den al veya hesapla
-                val key = (i.toLong() shl 32) or windowSize.toLong()
-                val candidate = windowCache.getOrPut(key) {
-                    index.joinNormalized(i, i + windowSize - 1)
-                }
-
-                val partial = Fuzzy.partialRatio(recitedJoined, candidate)
-
-                // Optimizasyon: partial cok dusukse sorted'i hesaplama
-                // Python'da bu kontrol yok ama best_score'u gecemeyecek case'leri atlayalim
-                // En iyi sonuc partial * 0.6 + 100 * 0.4 = partial * 0.6 + 40
-                val maxPossibleScore = PARTIAL_WEIGHT * partial + SORT_WEIGHT * 100.0
-                if (maxPossibleScore <= bestScore) continue
-
-                val sorted = Fuzzy.tokenSortRatio(recitedJoined, candidate)
-                val rawScore = PARTIAL_WEIGHT * partial + SORT_WEIGHT * sorted
-
+        var measured = 0
+        search@ for (z in 0 until sizes) {
+            for (k in 0 until candidateCount) {
+                val b = bounds[k * sizes + z]
+                if (b < 0.0) continue
+                val ub = b + SORT_WEIGHT * 100.0
+                if (ub < floor || ub <= bestScore) continue
+                val win = text.window(starts[k], minWindow + z)
+                val sorted = Fuzzy.tokenSortRatio(recitedJoined, win)
+                val ub2 = b + SORT_WEIGHT * sorted
+                if (ub2 < floor || ub2 <= bestScore) continue
+                measured++
+                val rawScore = PARTIAL_WEIGHT * Fuzzy.partialRatio(recitedJoined, win) + SORT_WEIGHT * sorted
                 if (rawScore > bestScore) {
                     bestScore = rawScore
-                    bestStart = i
-                    bestEnd = i + windowSize - 1
-                    if (rawScore >= EARLY_EXIT_SCORE) {
-                        val ms = (System.nanoTime() - tStart) / 1_000_000L
-                        Log.d(TAG, "align EARLY EXIT @ ${ms}ms (score=$rawScore)")
-                        return AlignmentMatch(bestStart, bestEnd, rawScore, transcription)
-                    }
+                    bestStart = starts[k]
+                    bestEnd = starts[k] + minWindow + z - 1
+                    if (rawScore >= EARLY_EXIT_SCORE) break@search
                 }
             }
         }
 
         val ms = (System.nanoTime() - tStart) / 1_000_000L
-        Log.d(TAG, "align bitti ${ms}ms, best=$bestScore @ $bestStart-$bestEnd")
+        Log.d(TAG, "align ${ms}ms: n=$n, baslangic=$candidateCount, olculen=$measured, best=$bestScore @ $bestStart-$bestEnd")
 
         if (bestScore < minScoreThreshold) return null
 
         return AlignmentMatch(bestStart, bestEnd, bestScore, transcription)
+    }
+
+    /**
+     * Metnin Kuran'da [match] kadar iyi (ham skor en cok [delta] kotu) oturdugu butun yerler, match'in kendisi dahil; kelime
+     * araliklari, mushaf sirasiyla. [limit]'ten coksa bos (ifade ozel degil). Capa: eslesen parcanin, metinde de gecen en seyrek
+     * kelimesi; gectigi her yerde ayni uzunlukta pencere (±1 kelime) olculur. scripts/tied_places.py ile birebir.
+     */
+    fun tiedPlaces(transcription: String, match: AlignmentMatch, delta: Double, limit: Int): List<IntRange> {
+        val tokens = stripBismillahPrefix(
+            transcription.trim().split(WHITESPACE).map { Normalizer.normalize(it) }.filter { it.isNotEmpty() },
+        )
+        if (tokens.isEmpty()) return emptyList()
+        val query = tokens.joinToString(" ")
+        val qset = tokens.toHashSet()
+        val pos = index.wordPositions
+        val text = index.corpusText
+        val st = match.startWordIdx
+        val length = match.endWordIdx - st + 1
+        var anchor = -1
+        var places = IntArray(0)
+        for (i in st..match.endWordIdx) {
+            val w = index.getNormalized(i)
+            if (w.split(' ').none { it in qset }) continue
+            val p = pos[w] ?: continue
+            if (anchor < 0 || p.size < places.size) {
+                anchor = i
+                places = p
+            }
+        }
+        if (anchor < 0) return emptyList()
+        val out = ArrayList<IntRange>()
+        var lastScore = 0.0
+        for (p in places) {
+            var bestRange: IntRange? = null
+            var best = 0.0
+            for (ln in length - 1..length + 1) for (d in -1..1) {
+                val b = p - (anchor - st) + d
+                if (ln < 1 || b < 0 || b + ln > index.wordCount) continue
+                val win = text.window(b, ln)
+                val raw = PARTIAL_WEIGHT * Fuzzy.partialRatio(query, win) + SORT_WEIGHT * Fuzzy.tokenSortRatio(query, win)
+                if (bestRange == null || raw > best + 1e-9) {
+                    bestRange = b..(b + ln - 1)
+                    best = raw
+                }
+            }
+            if (bestRange == null || best < match.score - delta) continue
+            if (out.isNotEmpty() && bestRange.first <= out.last().last) {   // ayni yer (capa kelimesi pencerede iki kez)
+                if (best > lastScore + 1e-9) {
+                    out[out.size - 1] = bestRange
+                    lastScore = best
+                }
+            } else {
+                out.add(bestRange)
+                lastScore = best
+            }
+        }
+        return if (out.size > limit) emptyList() else out
+    }
+
+    /** Siniri en yuksek [TOP_BOUNDS] pencerenin indeksleri (sirasiz). */
+    private fun topBounds(bounds: DoubleArray): List<Int> {
+        val heap = java.util.PriorityQueue<Int>(TOP_BOUNDS + 1, compareBy { bounds[it] })
+        for (i in bounds.indices) {
+            if (bounds[i] < 0.0) continue
+            if (heap.size < TOP_BOUNDS) heap.add(i)
+            else if (bounds[i] > bounds[heap.peek()!!]) {
+                heap.poll()
+                heap.add(i)
+            }
+        }
+        return heap.toList()
     }
 
     /**

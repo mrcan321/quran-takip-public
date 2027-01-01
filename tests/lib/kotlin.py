@@ -91,6 +91,34 @@ def trace_parity(assets, recs_by_cfg):
     return diffs, n, ex
 
 
+def align_parity(assets, texts, n=60):
+    """Aligner (Kotlin) = aligner.py? `texts`'ten sabit tohumla n gercek ASR metni: tum Kuran'da, rastgele 6 ayetlik pencerede ve
+    en iyi yer haric (ikinci yer) hizalanir → (fark, durum, ornekler)"""
+    import random
+    rng = random.Random(5)
+    corpus, a2r = env.corpus(), env.aux()[0]
+    keys = sorted(a2r)
+    texts = sorted({t for t in texts if t})
+    texts = rng.sample(texts, min(n, len(texts)))
+    jobs = [(t, None, None) for t in texts]
+    for t in texts:
+        k = rng.randrange(len(keys))
+        jobs.append((t, (a2r[keys[k]][0], a2r[keys[min(len(keys) - 1, k + 5)]][1]), None))
+    py = [env.phone_align(t, corpus, preferred_range=r) for t, r, _ in jobs]
+    runner = [(t, None, (m.start_word_idx, m.end_word_idx)) for (t, r, _), m in zip(jobs, py) if r is None and m]
+    py += [env.phone_align(t, corpus, exclude_range=x) for t, _, x in runner]
+    jobs += runner
+    with tempfile.TemporaryDirectory() as d:
+        src, out = Path(d) / "in.jsonl", Path(d) / "out.txt"
+        src.write_text("".join(json.dumps({"t": t, **({"r": r} if r else {}), **({"x": x} if x else {})}, ensure_ascii=False) + "\n"
+                               for t, r, x in jobs), encoding="utf-8")
+        run("align", assets, src, out)
+        kt = out.read_text(encoding="utf-8").splitlines()
+    exp = ["-" if m is None else f"{m.start_word_idx} {m.end_word_idx} {m.score:.6f}" for m in py]
+    bad = [f"{t!r} pencere={r} haric={x}: kotlin={k} python={e}" for (t, r, x), k, e in zip(jobs, kt, exp) if k != e]
+    return len(bad) + abs(len(kt) - len(exp)), len(jobs), bad[:5]
+
+
 def chunk_parity(wav_paths):
     """ChunkBuilder (Kotlin) = vad_chunker (Python)? always + toggle modlari; WavReader = soundfile (16 kHz mono)."""
     import vad_chunker as vc

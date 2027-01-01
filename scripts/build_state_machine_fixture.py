@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from aligner import QuranCorpus, align_transcription, normalize_arabic
+from tied_places import tied_places
 
 # server/app.py'den process_chunk + helpers'i ithal etmek karmasik (Flask ile karisik).
 # Bu yuzden state machine mantigini buraya YAPISTIRIYORUM (bagimsiz hale geliyor).
@@ -324,6 +325,19 @@ class SessionState:
     fatiha_tail: bool = False
     # Islenmekte olan parcanin indeksi (Fatiha bitti mi: son eslesmeden sonra parca gecti mi — bkz. FATIHA_TAIL_WORDS)
     now_chunk: int = 0
+    # Izler: secilmeyen / dogrulanmamis yerler [(sure, ayet, son kelime, parca, en dusuk skor)] (bkz. TRAIL_DELTA)
+    trails: list = field(default_factory=list)
+
+
+def add_trails(state, text, match, corpus, chunk_index, limit, skip_self=False):
+    """Eslesmenin esit yerlerini iz olarak ekle (bkz. TRAIL_DELTA)."""
+    places = tied_places(text, match, corpus, TRAIL_DELTA, limit)
+    for start, end in places:
+        if skip_self and start <= match.end_word_idx and end >= match.start_word_idx:
+            continue
+        w = corpus.words[end]
+        min_score = next(s for n, s in TRAIL_MIN_SCORES if len(places) <= n)
+        state.trails.append((w.surah, w.ayah, end, chunk_index, min_score))
 
 
 def build_aux_maps(corpus):
@@ -745,6 +759,37 @@ CONFLICT_MIN_CONCAT = 60.0
 # ekranda. Simdi bir onceki ayet 31:29 (ayni ifade), sonraki parca pencerede 31:29'da kalir, 31:31 okununca gecer. Eski kayitlarda
 # (gercek + dis + sentetik, iki zincir, 12750 parca) hicbir karar degismiyor.
 NEAR_TIE_MARGIN = 0.5
+# Izler (yatsi 01.01.2027): secilmeyen / dogrulanmamis yerler birkac parca hatirlanir, sonraki parca oralardan birinin devamina
+# oturuyorsa gecilir. 1. rekat zammi Mucadele 58:7 "إن الله يعلم ما في السماوات وما في الأرض" 5:97'de de birebir (telefonda budanmis
+# aramada 49:16) → yanlis yere dogal gecis; sonraki "ثلاثة إلا بأكمله" 58:7'ye 72.5, pencereye 59.3 (fark < JUMP_MARGIN, gecis
+# parcasi ayet basina oturmadigindan taze gecis kurallari da tutmadi) → 35 sn yanlis sure, kilit kaybi, 2. rekata kadar ekran bos.
+# Iz kaynaklari: (a) Fatiha sonundaki taze dogal gecisin esit yerleri (tied_places), (b) kilitliyken dogrulanmayan gecis adayi,
+# (c) kilit kaybinda dogrulanmayan (Fatiha disi) aday — (c) art arda gelen bozuk parcalarda her yeni adayin oncekini silmesine
+# karsi (ayni kayit: 58:9 / 5:96 / 3:36 / 58:10 adaylari hic dogrulanmadi).
+# Sonraki TRAIL_CHUNKS parcada >= 3 kelimelik metin her izin devamina (ayeti .. +TRAIL_AHEAD) hizalanir; izden ILERIDE bitiyor,
+# pencereden TRAIL_MARGIN iyi (kilit kaybinda sart yok), izin esigini (TRAIL_MIN_SCORES: esit yer ne kadar coksa o kadar yuksek)
+# geciyor ve tum Kuran'daki en iyi yerden en cok TRAIL_GLOBAL_MARGIN kotu ise dogrulanmis gecis sayilir.
+# Eski kayitlar (gercek + dis + sentetik, iki zincir, 12994 parca): hicbir karar degismiyor.
+TRAIL_DELTA = 3.0              # esit sayilan yerler: ham hizalama skoru farki
+TRAIL_MAX_PLACES = 40          # gecis / gecis adayinda en cok esit yer (coksa ifade ozel degil)
+TRAIL_RELOCK_PLACES = 8        # kilit kaybi adayinda
+TRAIL_CHUNKS = 3
+TRAIL_AHEAD = 2
+TRAIL_MARGIN = 12.0
+TRAIL_GLOBAL_MARGIN = 2.0
+TRAIL_WINDOW_BELOW = 90.0      # pencere eslesmesi bundan iyiyse bakilmaz
+TRAIL_CLEAR_SCORE = 80.0       # saglam eslesme (>= 3 kelime) izleri siler
+TRAIL_MIN_SCORES = ((4, 70.0), (12, 80.0), (TRAIL_MAX_PLACES, 90.0))   # (esit yer sayisi, en dusuk skor)
+# Siradaki ayet onceligi (yatsi 01.01.2027): okunan ayetin sonuna gelinmisken (son NEXT_AYAH_TAIL kelime) parca ayni ayetin BASINA
+# geri donuyor ama siradaki ayetin basina da neredeyse ayni iyi (NEXT_AYAH_DELTA) oturuyorsa siradaki ayet: "ألم تر" 58:7 / 58:8,
+# "يا أيها الذين آمنوا إذا" 58:11 / 58:12, "الذين هم" 107:5 / 107:6, "ولا أنتم عابدون" 109:3 / 109:5, "ثم ل..." 102:7 / 102:8.
+NEXT_AYAH_DELTA = 5.0
+NEXT_AYAH_TAIL = 2
+NEXT_AYAH_BELOW = 90.0
+# Okuma ara verdikten sonra (ZAMM'da SKIP_LOST_CHUNKS+ kayip parca) zayif (< SKIP_MIN_SCORE) eslesme arada hic okunmamis ayet
+# birakarak ileri atliyorsa okuma degil: rukûdan kalkarken "سمع الله لمن حمده" → "لن يعبد الله إلا" 58:15 (72.5; okunan son ayet 58:13).
+SKIP_LOST_CHUNKS = 2
+SKIP_MIN_SCORE = 80.0
 # Bekleme sirasinda dua (yatsi 16.11, sabit parca zinciri): selamdan sonraki dua ASR'de "اللهم يا رب العالمين" → selam beklemesinde
 # ("sadece Fatiha") Fatiha 1:2'ye 90.4 ile hizli kilit, duada Fatiha ekranda. Fatiha'da "اللهم" yok: BEKLEME'de kamet / selam
 # beklemesi surerken "اللهم" iceren parca dua sayilir, hizalanmaz. Eski kayitlarda 10 parca etkileniyor, hepsi dua / namaz oncesi ve
@@ -1560,8 +1605,43 @@ def _process_chunk_core(rms, transcribed_text, chunk_index, state,
                     match, score = g, gs
                     fresh_fix = True
 
+    # Siradaki ayet onceligi (bkz. NEXT_AYAH_DELTA)
+    if (not hold and state.state == NamazState.ZAMM and not lock_abandoned and match and score < NEXT_AYAH_BELOW
+            and state.last_ayah and state.last_word_index is not None and match.end_word_idx < state.last_word_index
+            and not fatiha_jump and fatiha_cand is None and not fresh_fix):
+        cur = ayah_to_range[(state.last_surah, state.last_ayah)]
+        nxt = ayah_to_range.get((state.last_surah, state.last_ayah + 1))
+        if nxt and cur[0] <= match.start_word_idx <= cur[0] + 1 and state.last_word_index >= cur[1] - NEXT_AYAH_TAIL:
+            m = align_transcription(transcribed_text, corpus, preferred_range=nxt, preferred_bonus=PREFERRED_BONUS)
+            ms = score_transcription(transcribed_text, m, vocab)
+            if m and ms >= max(MIN_CONFIDENCE, score - NEXT_AYAH_DELTA) and starts_ayah(m, corpus, ayah_to_range):
+                match, score = m, ms
+    # Izler: onceki parcalarin gosterdigi yerlerin devami (bkz. TRAIL_DELTA)
+    trail_fix = False
+    state.trails = [t for t in state.trails if chunk_index - t[3] <= TRAIL_CHUNKS]
+    trail_lost = lock_abandoned or state.state == NamazState.ARA
+    if (state.trails and not hold and state.state in (NamazState.ZAMM, NamazState.ARA) and not fatiha_jump
+            and fatiha_cand is None and not fresh_fix and word_count >= MIN_WORD_COUNT_FIRST_LOCK
+            and (trail_lost or not match or score < TRAIL_WINDOW_BELOW)):
+        base = score if match else 0.0
+        bm, bs, br = None, 0.0, 0.0
+        for ts, ta, tend, _tc, tmin in state.trails:
+            w = (ayah_to_range[(ts, ta)][0], ayah_to_range[(ts, min(ta + TRAIL_AHEAD, surah_counts[ts]))][1])
+            m = align_transcription(transcribed_text, corpus, preferred_range=w, preferred_bonus=PREFERRED_BONUS)
+            ms = score_transcription(transcribed_text, m, vocab)
+            # Esit yerlerden (en cok TRAIL_GLOBAL_MARGIN fark) takip edilen suredeki: 26:183 "ولا تعثوا في الأرض" = 11:85
+            rank = ms + (TRAIL_GLOBAL_MARGIN if ts == state.last_surah else 0.0)
+            if m and m.end_word_idx > tend and ms >= tmin and rank > br:
+                bm, bs, br = m, ms, rank
+        if (bm and (trail_lost or bs >= base + TRAIL_MARGIN)
+                and content_word_count(bm, besmele_positions(corpus, ayah_to_range)) >= 2):
+            g = align_transcription(transcribed_text, corpus, preferred_range=None, preferred_bonus=PREFERRED_BONUS)
+            if bs >= score_transcription(transcribed_text, g, vocab) - TRAIL_GLOBAL_MARGIN:
+                match, score = bm, bs
+                trail_fix = True
+
     jump = "natural" if fatiha_jump else None  # "natural" | "verified" (gecildi) | "candidate" (aday, sonraki chunk dogrulayacak)
-    if fresh_fix:
+    if fresh_fix or trail_fix:
         jump = "verified"
     opening = False
     fresh = False
@@ -1569,7 +1649,7 @@ def _process_chunk_core(rms, transcribed_text, chunk_index, state,
     short_jump = word_count == JUMP_SHORT_WORDS and at_transition_point(state, surah_counts)
     if (not hold and state.state in (NamazState.FATIHA, NamazState.ZAMM, NamazState.ARA) and preferred_range
             and not lock_abandoned and (word_count >= MIN_WORD_COUNT_FIRST_LOCK or short_jump)
-            and fatiha_cand is None and (not match or score < JUMP_SEARCH_BELOW)):
+            and fatiha_cand is None and not trail_fix and (not match or score < JUMP_SEARCH_BELOW)):
         g = align_transcription(transcribed_text, corpus, preferred_range=None, preferred_bonus=PREFERRED_BONUS)
         gs = score_transcription(transcribed_text, g, vocab)
         base = score if match else 0.0
@@ -1720,6 +1800,7 @@ def _process_chunk_core(rms, transcribed_text, chunk_index, state,
             else:
                 jump = "candidate"
                 state.jump_candidate = PendingMatch(surah=gls, ayah=gla, word_index=g.end_word_idx, chunk_index=chunk_index)
+                add_trails(state, transcribed_text, g, corpus, chunk_index, TRAIL_MAX_PLACES)
                 state.jump_text = transcribed_text
             if jump not in ("candidate", "dhikr"):
                 match, score = g, gs
@@ -1786,13 +1867,20 @@ def _process_chunk_core(rms, transcribed_text, chunk_index, state,
                   and match is not None and state.last_word_index is not None
                   and match.end_word_idx <= state.last_word_index)
 
+    # Aradan sonra ayet atlayan zayif eslesme okuma degil (bkz. SKIP_LOST_CHUNKS)
+    skip_weak = False
+    if (state.state == NamazState.ZAMM and not relock and not opening and jump not in ("natural", "verified") and match
+            and state.lost_chunks >= SKIP_LOST_CHUNKS and score < SKIP_MIN_SCORE and state.last_ayah is not None):
+        kfs, kfa = collect_verses(corpus, match.start_word_idx, match.end_word_idx)[0]
+        skip_weak = kfs == state.last_surah and kfa > state.last_ayah + 1
+
     # FATIHA'da zayif pencere eslesmesi, tum Kuran'da gecis adayi varken okuma degil (bkz. FATIHA_TAIL_CHUNKS alti)
     fatiha_cand_weak = (state.state == NamazState.FATIHA and jump == "candidate" and match is not None
                         and score < MIN_CONFIDENCE_FIRST_LOCK)
 
     # Sure basi gecisi kendi esigiyle (ham hizalama) dogrulandi; sozluk cezali skor esige takilmasin
     if ((score < eff_thresh and not opening) or not match or insufficient or paused_weak or stock_weak or tekbir_weak
-            or fatiha_cand_weak or quiet_back):
+            or fatiha_cand_weak or quiet_back or skip_weak):
         state.lost_chunks += 1
         cleanup_stale_candidates(state, chunk_index)
         new_state = transition_state(state, False, None, None)
@@ -1834,6 +1922,8 @@ def _process_chunk_core(rms, transcribed_text, chunk_index, state,
             verified = False
         if not verified:
             state.pending_match = PendingMatch(surah=last_surah, ayah=last_ayah, word_index=match.end_word_idx, chunk_index=chunk_index)
+            if relock and first_surah != 1:
+                add_trails(state, transcribed_text, match, corpus, chunk_index, TRAIL_RELOCK_PLACES)
             res = {"chunk_index": chunk_index, "state_before": state_before, "state": state.state.value, "status": "pending", "pending_surah": last_surah, "pending_ayah": last_ayah, "score": score}
             # Belirsiz aday: ikinci yer (araliga degmeyen) neredeyse ayni iyi → ekranda gosterilmez (bkz. AMBIGUOUS_MARGIN)
             ru = runner_up_match(transcribed_text, match, corpus)
@@ -1852,7 +1942,10 @@ def _process_chunk_core(rms, transcribed_text, chunk_index, state,
             return res
 
     res = commit_match(state, match, score, word_count, chunk_index, state_before, jump, corpus)
+    if jump in ("natural", "verified") or (score >= TRAIL_CLEAR_SCORE and word_count >= MIN_WORD_COUNT_FIRST_LOCK):
+        state.trails = []
     if fresh:
+        add_trails(state, transcribed_text, match, corpus, chunk_index, TRAIL_MAX_PLACES, skip_self=True)
         state.fresh_jump = (chunk_index, transcribed_text)
         state.fresh_jump_places = fresh_places
     return res
@@ -3144,6 +3237,70 @@ SCENARIOS = [
             (0.0244, ""),
             (0.0543, "أمر الله"),                             # 12: secde tekbiri — red
             (0.0469, ""),
+        ],
+    },
+    # ============ Senaryo 45: yatsi 01.01.2027 1. rekat — izler (TRAIL_DELTA) + siradaki ayet (NEXT_AYAH_DELTA) ============
+    {
+        "description": "Fatiha → 58:7 'إن الله يعلم ما في السماوات وما في' 5:97'ye esit: sonraki parca izden 58:7'ye duzeltir; 'ألم تر' 58:7 "
+                       "basi yerine siradaki 58:8; kilit kaybinda 58:9 adayi, araya giren parcaya ragmen izden dogrulanir",
+        "chunks": [
+            (0.057, "الحمد لله رب العالمين"),                 # 0: Fatiha
+            (0.049, "إياك نعبد وإياك نستعين"),
+            (0.054, "صراط الذين أنعمت عليهم غير المغضوب عليهم ولا الضالين"),  # 2: Fatiha sonu
+            (0.06, "إِنَّ اللَّهَ يَعْلَمُ مَا فِي السَّمَاوَاتِ وَالْمَا فِي ال"),  # 3: 5:97 (58:7 ile esit → iz)
+            (0.064, "ثلاثة إلا بأكمله"),                      # 4: izden 58:7 (eskiden Maide'de 35 sn)
+            (0.067, "رابع ولا فرس إلا وهو"),                  # 5
+            (0.059, "يا الله بكل شري"),                       # 6: 58:7 sonu
+            (0.044, ""),
+            (0.07, "أَلَمْ تَرَ إِلَهٌ أَجَلَ الْمُوَالِدُ أَمَعَتْ"),        # 8: 58:8 (58:7 basina geri donmez)
+            (0.07, ""), (0.068, ""), (0.07, ""), (0.066, ""), (0.066, ""), (0.066, ""),   # 9-14: ASR bos → kilit kaybi
+            (0.061, "على نعيم البرِّ والتُقوان واتقوا الله"),     # 15: 58:9 adayi
+            (0.061, "ولا من ذلك والأسباب"),                   # 16: bozuk parca
+            (0.068, "واتَّقُوا اللهَ الذي إليه تُحشَعُ الأمور"),  # 17: 5:96 / 58:9 esit → iz 58:9'u dogrular
+            (0.063, "وَعَلَى اللَّهِ فَلْيَتَوَكَّلوا"),            # 18: 58:10
+        ],
+    },
+    # ============ Senaryo 46: yatsi 01.01.2027 2. rekat — siradaki ayet, aradan sonra ayet atlayan zayif eslesme ============
+    {
+        "description": "58:11 sonu → 'نعم يا أيها النبي' 58:12 (58:11 basi degil); 58:13 bitti, rukûda semiallah 'لن يعبد الله إلا' 58:15'e "
+                       "72.5: arada okunmamis 58:14 → red (SKIP_LOST_CHUNKS)",
+        "chunks": [
+            (0.064, "يَرْفَعِ اللَّهُ الَّذِينَ آمَنُوا مِنكُمْ وَالَّذِينَ أُوتُوا الْعِلْمَ دَرَجَاتٍ"),  # 0: 58:11
+            (0.055, "والله بما تعملون خبير"),                 # 1: 58:11 sonu
+            (0.069, "نعم يا أيها النبي"),                     # 2: 58:12 basi
+            (0.083, "أَيُّهَا الَّذِينَ آمَنُوا إِذَا نَادَيْتُمُوهُمْ"),   # 3
+            (0.055, "فَإِنْ لَمْ تَجِدُوا فَإِنَّ اللَّهَ غَفُورٌ"),       # 4
+            (0.065, "وتنقب الله عليكم وأقيموا الصلاة ولا ترضى"),  # 5: 58:13
+            (0.055, "والله قليلٌ عباد"),                       # 6: 58:13 sonu
+            (0.043, ""),
+            (0.044, "المصدر كتاب"),
+            (0.007, ""),
+            (0.048, "لن يعبد الله إلا"),                      # 10: semiallah → red
+        ],
+    },
+    # ============ Senaryo 47: kilit kaybinda dogrulanmayan aday iz olarak kalir (TRAIL_RELOCK_PLACES) ============
+    {
+        "description": "Ihlas'tan sonra kilit kaybi → 58:9 adayi (gizli), araya 5:96 / 58:9 esit parca: iz 58:9'u dogrular (eskiden her "
+                       "yeni aday oncekini siliyordu, 1. rekatin sonuna kadar ekran bos)",
+        "chunks": [
+            (0.06, "قل هو الله أحد الله الصمد"),              # 0: 112:1-2
+            (0.07, ""), (0.068, ""), (0.07, ""), (0.066, ""), (0.066, ""), (0.066, ""),   # 1-6: kilit kaybi
+            (0.061, "على نعيم البرِّ والتُقوان واتقوا الله"),     # 7: 58:9 adayi (gizli)
+            (0.068, "واتَّقُوا اللهَ الذي إليه تُحشَعُ الأمور"),  # 8: 5:96 / 58:9 esit → izden 58:9
+            (0.063, "وَعَلَى اللَّهِ فَلْيَتَوَكَّلوا"),            # 9: 58:10
+        ],
+    },
+    # ============ Senaryo 48: esit izlerden takip edilen suredeki (sabah 6 gurultu testi) ============
+    {
+        "description": "Suara 26:109 kilitliyken 'ولا تبخسوا الناس' (7:85 / 11:85 / 26:183 esit, gecis adayi) → 'ولا تعثوا في الأرض مفسدين': "
+                       "izlerden 11:85 degil okunan suredeki 26:183",
+        "chunks": [
+            (0.06, "إِنِّي لَكُمْ رَسُولٌ أَمِينٌ فَاتَّقُوا اللَّهَ وَأَطِيعُونِ"),
+            (0.06, "إِنْ أجْرِيَ إِلَّا عَلَى رَبِّ الْعَالَمِينَ"),
+            (0.06, "المصدر كتاب"),
+            (0.06, "وَلَا تَبْخَسُوا النَّاسَ أَشْيَاء"),
+            (0.06, "وَلَا تَعْثَوْا فِي الْأَرْضِ مُفْسِدِينَ"),       # 4: 26:183
+            (0.06, "واتقوا الذي خلقكم والكبلة"),              # 5: 26:184
         ],
     },
 ]
